@@ -53,6 +53,20 @@ func TestSourceSlots_TakeUpToTheLimitThenGiveBack(t *testing.T) {
 	}
 }
 
+func TestSourceSlots_HeldCountsWithoutTakingOrReleasing(t *testing.T) {
+	places := NewSourceSlots(1)
+	if places.Held("a") != 0 || places.Sources() != 0 {
+		t.Fatal("reading an untouched source must leave no entry")
+	}
+	places.Take("a")
+	if places.Held("a") != 1 || places.Held("b") != 0 {
+		t.Fatal("Held must count the source's own places and not change them")
+	}
+	if places.Take("a") {
+		t.Fatal("Held must not have released the place")
+	}
+}
+
 // La part se compte par source : deux adresses d'un même /64 la partagent.
 func TestSourceSlots_ShareIsPerIPv6SixtyFour(t *testing.T) {
 	places := NewSourceSlots(1)

@@ -16,6 +16,9 @@ type LogCapture struct {
 	// l'.env l'était, CaptureMaskingPartial quand une valeur trop courte
 	// (redact.MinSecretBytes) ou un .env illisible laisse une part visible.
 	Masking string `json:"masking"`
+	// Le serveur a remplacé un caractère d'une ligne (untrusted.Strip). Posé
+	// par lui seul : json:"-" l'empêche de venir de l'agent ou d'y repartir.
+	Stripped bool `json:"-"`
 }
 
 // LogCaptureOf est une capture envoyée par la section log_captures du signal,
@@ -64,8 +67,6 @@ const (
 	MaxCapturesPerUnit    = 5
 	MaxCapturesPerService = 16 * MaxCapturesPerUnit
 	LogCaptureRetention   = 30 * 24 * time.Hour
-	// Combien une capture peut être datée après l'heure du serveur.
-	MaxCaptureFutureSkew = 5 * time.Minute
 )
 
 // IsCaptureReason dit si reason est l'une des raisons ci-dessus.

@@ -17,9 +17,9 @@ import (
 func insertLogCaptures(ctx context.Context, tx *sql.Tx, serviceID, machineID string, captures []agentwire.LogCapture) error {
 	for _, capture := range captures {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO service_log_captures (service_id, machine_id, unit, reason, captured_at, lines, truncated, masking)
-			SELECT id, machine_id, ?, ?, ?, ?, ?, ? FROM declared_services WHERE id = ? AND machine_id = ?`,
-			capture.Unit, capture.Reason, capture.CapturedAt, strings.Join(capture.Lines, "\n"), capture.Truncated, capture.Masking,
+			INSERT INTO service_log_captures (service_id, machine_id, unit, reason, captured_at, lines, truncated, masking, stripped)
+			SELECT id, machine_id, ?, ?, ?, ?, ?, ?, ? FROM declared_services WHERE id = ? AND machine_id = ?`,
+			capture.Unit, capture.Reason, capture.CapturedAt, strings.Join(capture.Lines, "\n"), capture.Truncated, capture.Masking, capture.Stripped,
 			serviceID, machineID)
 		if err != nil {
 			return fmt.Errorf("insert log capture: %w", err)

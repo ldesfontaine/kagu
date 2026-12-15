@@ -49,9 +49,7 @@ func TestAgentUpdates_ThePlanIsReadableByAReadTokenAndRecommendsAnOrder(t *testi
 		t.Fatalf("plan: %d %s", got.Code, got.Body.String())
 	}
 	var plan agentUpdatePlanJSON
-	if err := json.Unmarshal(got.Body.Bytes(), &plan); err != nil {
-		t.Fatal(err)
-	}
+	decodePlainAPI(t, got, &plan)
 	if plan.Target != "v0.0.3" || plan.InProgress != nil || len(plan.Machines) != 3 {
 		t.Fatalf("plan %+v", plan)
 	}

@@ -168,7 +168,7 @@ const modelAdds = shape<ModelAdds>("ModelAdds", {
   variables: shape("AddedVariables", { drawn: value, asked: value }),
   refusal: value,
 });
-const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
+const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value, before_cut: optional(value), after_cut: optional(value) });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
 

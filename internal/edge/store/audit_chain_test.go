@@ -193,6 +193,53 @@ func TestR_A4_9_NoSignedOrderCarriesTheChain(t *testing.T) {
 	}
 }
 
+// Une vérification n'écrit rien : la migration embarquée que la base n'a pas
+// encore reste non posée, et schema_migrations ne bouge pas.
+func TestR_A4_9_ReadOnlyOpenAppliesNoEmbeddedMigration(t *testing.T) {
+	db := openWithout(t, externalSFTPVersion)
+	root := db.stateDir
+	insertChainLines(t, db, 3, time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC))
+	versions := func(handle *DB) string {
+		return text(t, handle, `SELECT json_group_array(version) FROM schema_migrations`)
+	}
+	before := versions(db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	readOnly, err := OpenReadOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := readOnly.VerifyAuditChain(context.Background())
+	if err != nil || checked != 3 {
+		t.Fatalf("chaîne lue en lecture seule : %d lignes, %v", checked, err)
+	}
+	if after := versions(readOnly); after != before {
+		t.Errorf("schema_migrations a changé :\n%s\n%s", before, after)
+	}
+	if _, err := readOnly.sql.ExecContext(context.Background(), `DELETE FROM audit_events`); err == nil {
+		t.Error("une écriture a réussi sur la base ouverte en lecture seule")
+	}
+	if err := readOnly.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestR_A4_9_ReadOnlyOpenDoesNotCreateTheDatabase(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := OpenReadOnly(root); err == nil {
+		t.Fatal("la base absente a été ouverte")
+	}
+	if entries, _ := os.ReadDir(root.Name()); len(entries) != 0 {
+		t.Errorf("fichiers créés : %v", entries)
+	}
+}
+
 func TestR_A4_9_APurgeBetweenTheTwoReadsDoesNotBreakTheChain(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()

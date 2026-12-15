@@ -12,16 +12,12 @@ import (
 // getMachineDiagnosis rend le dossier de diagnostic de la machine (G1) : des
 // données déjà stockées, jamais un appel à l'agent. Il répond machine éteinte
 // et ne prend aucune place de lecture de journaux (R-G1-1). Lecture de niveau
-// 0, ouverte aux jetons ; un jeton ne reçoit pas les textes de tiers tant que
-// la marque non fiable n'existe pas (T11-02), comme pour l'entretien et
-// l'exposition.
+// 0, ouverte aux jetons : les textes de tiers sortent marqués (R-A4-15, registre
+// des lectures).
 func (s *Server) getMachineDiagnosis(w http.ResponseWriter, r *http.Request) {
 	document, err := diagnosis.Machine(r.Context(), s.diagnosisSources(), r.PathValue("id"))
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
-	}
-	if _, byToken := apiTokenFrom(r.Context()); byToken {
-		document = document.WithoutThirdPartyText()
 	}
 	s.writeAPI(w, http.StatusOK, document)
 }
@@ -37,11 +33,12 @@ func (s *Server) diagnosisSources() diagnosis.Sources {
 // getServiceDiagnosis rend le dossier de diagnostic du service (G1) : même
 // document que celui d'une machine (diagnosis/1), même règle de lecture, coupé
 // à 32 Kio (R-G1-5). Un jeton ne reçoit les extraits de journal qu'avec la
-// case « lire les journaux » (R-G1-7), ni les textes de tiers.
+// case « lire les journaux » (R-G1-7) ; les textes de tiers sortent marqués
+// (R-A4-15).
 func (s *Server) getServiceDiagnosis(w http.ResponseWriter, r *http.Request) {
 	var audience diagnosis.Audience
 	if token, byToken := apiTokenFrom(r.Context()); byToken {
-		audience = diagnosis.Audience{WithoutThirdPartyText: true, WithoutLogs: !token.CanRead(verb.LogsRead)}
+		audience = diagnosis.Audience{WithoutLogs: !token.CanRead(verb.LogsRead)}
 	}
 	document, err := diagnosis.Service(r.Context(), s.serviceDiagnosisSources(), audience, r.PathValue("id"))
 	if s.failed(w, r, err, directory.ErrNotFound) {

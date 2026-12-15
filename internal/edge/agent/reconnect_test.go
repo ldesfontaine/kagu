@@ -30,8 +30,11 @@ type fakeServer struct {
 	// Les requêtes reçues sans la version du protocole.
 	withoutProtocol int
 	streamRefusal   string
-	signalRefusals  []string
-	streams         []time.Time
+	// Le protocole que ce faux serveur annonce sur sa réponse ; vide, il
+	// n'annonce rien (un serveur d'avant T18-06).
+	protocol       string
+	signalRefusals []string
+	streams        []time.Time
 	// Ce que l'agent a dit de son compte et de ses droits indisponibles, à
 	// chaque ouverture du flux.
 	accounts, unavailables []string
@@ -71,6 +74,9 @@ func (f *fakeServer) stream(w http.ResponseWriter, r *http.Request) {
 	count := len(f.streams)
 	refusal := f.streamRefusal
 	f.mu.Unlock()
+	if f.protocol != "" {
+		w.Header().Set(agentwire.HeaderProtocol, f.protocol)
+	}
 	if refusal != "" {
 		writeRefusal(w, refusal)
 		return

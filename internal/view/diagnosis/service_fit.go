@@ -9,34 +9,6 @@ import (
 // est coupé (R-G1-5) : ce qu'une IA lit d'un coup sans se noyer.
 const MaxServiceBytes = 32 << 10
 
-// withoutThirdPartyText rend le dossier sans les textes de
-// ServiceThirdPartyFields, chacun dit withheld. Le dossier reçu n'est pas
-// modifié.
-func (d ServiceDocument) withoutThirdPartyText() ServiceDocument {
-	held := func(run *Run) *Run {
-		if run == nil {
-			return nil
-		}
-		copied := *run
-		copied.Output = Output{State: StateWithheld}
-		return &copied
-	}
-	d.Gesture.Run, d.Gesture.Failure = held(d.Gesture.Run), held(d.Gesture.Failure)
-	steps := make([]StepLine, 0, len(d.Gesture.Steps))
-	for _, line := range d.Gesture.Steps {
-		line.Detail = ""
-		steps = append(steps, line)
-	}
-	d.Gesture.Steps = steps
-	runs := make([]Run, 0, len(d.Orders.Runs))
-	for _, run := range d.Orders.Runs {
-		run.Output = Output{State: StateWithheld}
-		runs = append(runs, run)
-	}
-	d.Orders.Runs = runs
-	return d
-}
-
 // fit tient le dossier à MaxServiceBytes en retirant, dans l'ordre : les
 // ordres anciens, les extraits plus anciens que le dernier, la santé des
 // unités, les alertes ouvertes. Le dernier échec et son extrait restent

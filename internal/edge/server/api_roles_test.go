@@ -176,12 +176,12 @@ func TestProxmox_AnAPITokenReadsTheHostGuestsAndStoragesWithoutAnySecret(t *test
 	}
 
 	var host proxmoxHostJSON
-	decodeAPI(t, callBearer(server.Server, "/api/machines/"+pveID+"/proxmox", bearer), &host)
+	decodePlainAPI(t, callBearer(server.Server, "/api/machines/"+pveID+"/proxmox", bearer), &host)
 	if len(host.Guests) != 2 || len(host.Storages) != 1 || host.TokenIDHint != "lect…" {
 		t.Fatalf("hôte lu par jeton d'API : %+v", host)
 	}
 	var carrier machineJSON
-	decodeAPI(t, callBearer(server.Server, "/api/machines/"+pveID, bearer), &carrier)
+	decodePlainAPI(t, callBearer(server.Server, "/api/machines/"+pveID, bearer), &carrier)
 	if len(carrier.Roles) != 1 || carrier.Roles[0].Name != string(role.ProxmoxVE) {
 		t.Fatalf("rôles lus par jeton d'API : %+v", carrier.Roles)
 	}

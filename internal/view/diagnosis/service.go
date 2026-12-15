@@ -68,9 +68,6 @@ type ServiceSources struct {
 
 // Audience : ce que le lecteur ne reçoit pas. Une session reçoit tout.
 type Audience struct {
-	// WithoutThirdPartyText : un jeton ne reçoit pas les textes de tiers tant
-	// que la marque non fiable n'existe pas (T11-02).
-	WithoutThirdPartyText bool
 	// WithoutLogs : le jeton n'a pas la case « lire les journaux »
 	// (verb.LogsRead, R-G1-7).
 	WithoutLogs bool
@@ -197,16 +194,6 @@ type ServiceGaps struct {
 	Gap   string `json:"gap,omitempty"`
 }
 
-// ServiceThirdPartyFields : les champs du dossier d'un service dont le texte
-// vient d'ailleurs (voir ThirdPartyFields). Les extraits de journal n'y sont
-// pas : la case « lire les journaux » les ouvre ou les ferme (Audience).
-var ServiceThirdPartyFields = []ThirdParty{
-	{Path: "gesture.run.output", Source: "command_output"},
-	{Path: "gesture.failure.output", Source: "command_output"},
-	{Path: "gesture.steps[].detail", Source: "command_output"},
-	{Path: "orders.runs[].output", Source: "command_output"},
-}
-
 // Service assemble le dossier du service, pour ce lecteur, et le tient à
 // MaxServiceBytes. directory.ErrNotFound si le service n'existe pas.
 func Service(ctx context.Context, sources ServiceSources, audience Audience, serviceID string) (ServiceDocument, error) {
@@ -253,9 +240,6 @@ func Service(ctx context.Context, sources ServiceSources, audience Audience, ser
 	}
 	if document.Gaps, err = serviceGapsOf(ctx, sources, service); err != nil {
 		return ServiceDocument{}, err
-	}
-	if audience.WithoutThirdPartyText {
-		document = document.withoutThirdPartyText()
 	}
 	return document.fit(), nil
 }

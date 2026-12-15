@@ -177,8 +177,6 @@ const (
 	MaxReadBytes = 64 << 10
 	// Une durée d'essai au-delà est absurde : l'agent a une horloge folle.
 	maxDurationMs = 10 * 60 * 1000
-	// Un essai daté d'après cette avance est refusé : horloge fausse.
-	maxFutureSkew = 5 * time.Minute
 
 	// Ce qu'il reste à un certificat avant que Kagu le signale. Deux
 	// seuils, pas cinq : sans destinataire, un seuil de plus ne fait

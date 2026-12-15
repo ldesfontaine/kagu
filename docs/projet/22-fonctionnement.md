@@ -29,7 +29,7 @@
 | Un registre | Docker Hub, ghcr.io, un registre privé : là d'où les images ont été tirées | Rien : il répond en lecture à l'agent de chaque machine, qui lui demande les tags d'un dépôt et l'empreinte d'un tag, jamais une image |
 | endoflife.date | Un service public et gratuit qui tient, produit par produit, les branches maintenues et leur date de fin | Rien : il répond en lecture à la machine Kagu, une fois par jour, deux au plus, **tant que l'opérateur n'a pas coupé la fin de support** sous Paramètres. Les agents ne l'appellent jamais |
 | mcp-maison | Un serveur MCP à part, sur la machine Kagu, dans Docker (`network_mode: host`) | Il identifie chaque personne par l'IdP OIDC de l'opérateur, sert ses outils, et lit l'API de Kagu en direct sur l'adresse de `listen` avec un **jeton d'API en lecture** (`Authorization: Bearer kgk_…`), en posant `X-MCP-Maison-User` ; Kagu lit son `/health` à la demande (Paramètres) et marche sans lui |
-| Un agent IA | Claude, Claude Code, tout client MCP | Rien dans Kagu : il parle à mcp-maison. Ce qu'il lit est ce que l'API rend à un jeton : 32 lectures, secrets masqués. Avec un jeton en lecture, jamais une écriture ; avec un jeton en écriture, seulement les verbes cochés, sur les machines et les invités que sa portée admet (« Les verbes d'un jeton en écriture », « La portée d'un jeton ») ; les journaux bruts des conteneurs, eux, partent chez le fournisseur du modèle |
+| Un agent IA | Claude, Claude Code, tout client MCP | Rien dans Kagu : il parle à mcp-maison. Ce qu'il lit est ce que l'API rend à un jeton : 50 lectures, secrets masqués et textes de tiers marqués. Avec un jeton en lecture, jamais une écriture ; avec un jeton en écriture, seulement les verbes cochés, sur les machines et les invités que sa portée admet (« Les verbes d'un jeton en écriture », « La portée d'un jeton ») ; les journaux bruts des conteneurs, eux, partent chez le fournisseur du modèle |
 
 Un seul binaire, `kagu`, deux rôles. La machine Kagu fait tourner
 les deux : le serveur, et son agent, qui en fait une machine comme les autres
@@ -103,7 +103,7 @@ Trait double : chiffré. Trait simple : en clair, mais sans quitter la machine.
 | Statut | visiteur → Traefik → `/statut/<slug>`, `/statut/<slug>/api/…` | TLS de Traefik | Personne, par conception : la page est publique. Elle ne dit que le nom de ses composants et ce que l'opérateur a écrit ; jamais un identifiant d'objet, un nom de machine, de conteneur ou de sonde, une cible, un port, ni rien d'une autre page. Des tests le prouvent sur la réponse réelle |
 | Registre | agent → le registre de l'image | TLS, sauf vers la boucle locale (un registre sur `localhost:5000`, comme Docker le fait) | L'agent s'authentifie par un jeton anonyme, ou signé des identifiants en clair du `config.json` de Docker de la machine ; le registre ne prouve rien de plus que son certificat. Rien ne sort qu'un nom de dépôt et un tag ; l'agent ne tire jamais une image. Aucune redirection suivie |
 | Agent IA | client MCP → Traefik → mcp-maison | TLS de Traefik | OAuth de mcp-maison, délégué à l'IdP OIDC de l'opérateur (Authelia, Authentik, Keycloak, GitLab) : Kagu n'y voit rien et n'y prouve rien |
-| Agent IA | mcp-maison → Kagu, `/api/…` | En clair, sur l'adresse de `listen`, sans sortir de la machine ; servi seulement d'un pair de boucle locale ou de `trusted_proxies` (R-CNX-5, « Ports ») | Un Bearer, jeton d'API créé sous Paramètres, à échéance de 7, 30 ou 90 jours (90 par défaut), jamais sans échéance. Il est jugé **avant le mode** d'authentification de l'interface (ni la session ni l'en-tête du mandataire), sauf en mode `none` où il est ignoré, et n'ouvre que 32 lectures, plus, pour un jeton en écriture, les routes des seuls verbes cochés, à débit borné par jeton, lectures comprises (« Comment un agent IA lit Kagu »). Le jeton est haché avant d'être cherché, et son dernier usage noté au plus une fois par minute. La première configuration de l'interface les révoque tous |
+| Agent IA | mcp-maison → Kagu, `/api/…` | En clair, sur l'adresse de `listen`, sans sortir de la machine ; servi seulement d'un pair de boucle locale ou de `trusted_proxies` (R-CNX-5, « Ports ») | Un Bearer, jeton d'API créé sous Paramètres, à échéance de 7, 30 ou 90 jours (90 par défaut), jamais sans échéance. Il est jugé **avant le mode** d'authentification de l'interface (ni la session ni l'en-tête du mandataire), sauf en mode `none` où il est ignoré, et n'ouvre que 50 lectures, plus, pour un jeton en écriture, les routes des seuls verbes cochés, à débit borné par jeton, lectures comprises (« Comment un agent IA lit Kagu »). Le jeton est haché avant d'être cherché, et son dernier usage noté au plus une fois par minute. La première configuration de l'interface les révoque tous |
 | Vérification de mcp-maison | Kagu → `mcp_url`, `GET /health` | Celui de l'adresse réglée : en clair vers la machine ou un réseau privé, le lien-local est refusé | Personne : on lit un état, rien ne s'écrit. Trois secondes, une redirection n'est pas suivie, 64 Kio au plus ; déclenchée par la carte de Paramètres, jamais en fond |
 | Agent de la machine Kagu | agent → `/run/kagu/agent.sock` | Aucun : une socket Unix de la machine, rien ne passe par le réseau | L'uid du pair, lu par le noyau : celui du compte `kagu-agent`, et lui seul ; puis la preuve signée de l'agent, comme par HTTPS (« La socket des agents locaux ») |
 | Commande locale | `kagu export`, `kagu apply` et `kagu admin` → `state_dir/control.sock` | Aucun : une socket Unix de la machine, rien ne passe par le réseau | Les droits Unix : la socket est en 0600 et `state_dir` doit être fermé au groupe et aux autres (sinon `serve` ne démarre pas), il faut tourner sous le compte du service ou en root. Aucune garde d'opérateur ni de même-origine, aucun navigateur n'y passe ; elle sert les quatre routes `/api/manifest/…` (export, plan, apply, journal) et les routes `/control/admin/…` (« Le canal local de root »), ces dernières au seul pair d'uid 0, lu par `SO_PEERCRED` (« Le canal local de root ») ; chacune a sa méthode, tout le reste y répond 404. Elle **écrit** l'annuaire : qui l'atteint peut déjà lire la base et la clé de chiffrement, c'est le même raisonnement que pour `kagu auth`. L'acteur du journal est `cli` ; son nom est `uid:<uid>` du pair, puis, pour un apply, le compte que la commande déclare : indicatif |
@@ -137,13 +137,13 @@ dit comment. Une migration de plus part de `002`.
 | Machine Kagu, `state_dir` | `kagu.db` | Les ressources mesurées par machine : le brut toutes les 10 s dans `machine_samples` (dont la taille de l'ARC ZFS, `zfs_cache`, vide sans ZFS), ses volumes dans `machine_disks`, les moyennes par heure et par jour dans `machine_rollups` (une ligne par machine, granularité `hour` ou `day` et seau) | Purgés : brut et volumes après 48 h, horaire après 90 jours, journalier après un an. La machine retirée emporte tout |
 | Machine Kagu, `state_dir` | `kagu.db` | L'annuaire déclaré : `projects`, `environments` (le principal de chaque projet, `main = 1`), `declared_services` (son environnement dans `environment_id`, nul : non rangé ; `mode`, `life` et `folder`, migration `062`, « Comment un service se déploie » ; `former_compose_project`, `former_compose_dir`, migration `078`, l'avant d'une prise en main jusqu'au premier « Démarrer » réussi, « Prendre en main un service lancé à la main » ; `first_start` et `first_start_done`, migration `084` ; `proxy_subnet`, migration `086`, « Le réseau d'un service exposé »), `service_units` (`env`, `expose`, `depends_on`, `health`, migration `067` ; `env_help`, migration `088`, objet JSON : l'aide d'un réglage de `env`, **jamais une valeur de secret** ; `data_mounts`, `command`, `entrypoint`, `memory_limit_mb`, migration `072`, « Comment un service se déploie » : les valeurs d'`env` et les arguments d'une commande sont en clair : un secret va dans le `.env` ; `join_proxy` 0/1, migration `073` ; `conf_dir`, migration `080` ; `pre_deploy`, `migrates_on_start`, migration `084`, « Commandes d'avant, migration au démarrage et premier démarrage »), `service_files` et `file_contents` (migration `080`, « Comment un service se déploie », les fichiers déclarés), `service_provides`, et sur chaque unité la politique de mise à jour (`service_units.update_policy`, `watch`, `hold` ou `ignore`) ; `placement_choices`, ce que la migration `061` a rangé ou laisse à choisir ; `service_addresses` (hôte, chemin, unité et port internes, `kind` `routed` ou `checked` ; `sso`, `noindex` 0/1 et `basic_user`, migration `087`, « L'adresse protégée » : l'utilisateur seul, **jamais le mot de passe ni son empreinte**) et `address_verdicts` (le dernier relevé de chaque adresse, trois lignes), migration `065` ; `address_hosts` (`host` clé primaire, `service_id` : l'hôte canonique d'un seul service), migration `070` ; `service_variables` (migration `085`, « Comment les variables d'un service se lisent ») : le **nom** d'une variable secrète et ce qu'on sait de lui, **jamais sa valeur ni sa longueur** ; `present`/`seen_at`, la seule donnée lue sur une machine, viennent du rapport de déploiement. Aucun secret | Pas de purge : ce que l'opérateur déclare reste. Supprimer un service emporte ses unités, ses fichiers déclarés, ses fournitures et ses variables (un contenu que plus rien ne cite part dans la même transaction), retirer un projet emporte ses environnements et laisse ses services observés non rangés ; refusé s'il a un service déployé (`project.has_managed_services`, 409) (`projects` → `environments` → `declared_services` en `restrict`, dans l'ordre du code) ; `placement_choices` vit une version ; `service_addresses` s'en va avec son service (`cascade`), son relevé avec elle, et `address_hosts` de même ; un hôte se libère avec la dernière adresse de son service qui le porte ; une machine qui porte des services ne se retire pas, un service que des sondes ou des composants visent non plus |
 | Machine Kagu, `state_dir` | `kagu.db` | Le journal des fichiers appliqués : la table `applies` (`id` en `apl_` et seize hexadécimaux, `at`, `finished_at`, `actor_kind` `cli` ou `operator`, `actor_name`, `file_hash`, `file_name`, `prune`, `plan_hash`, `state` `confirmed`, `applied` ou `failed`, les quatre compteurs, `done`, `error` et `error_object`, et `plan`, le JSON `{"changes": […], "warnings": […]}` : les changements dans l'ordre d'écriture et les signaux du plan confirmé ; une ligne d'avant les signaux garde la liste seule des changements, toujours lue). **Ni le fichier ni aucun secret** : le plan ne porte que des valeurs de l'annuaire, la cible d'une sonde y est masquée (`user:…@hôte`) et un jeton n'y est jamais ; une tâche créée y est notée `token_generated` sans le jeton. Pas de clé étrangère vers les objets touchés : le journal leur survit | Pas de purge : le journal est petit (une ligne par fichier appliqué) et c'est lui qui répond à « qui a changé ça ». Une ligne restée `confirmed` au démarrage est celle d'un arrêt brutal : `serve` la passe en `failed` (`manifest.interrupted`) |
-| Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, `prev_hash` et `hash` (migration `096_audit_chain.sql` : SHA-256 de l'empreinte de la ligne précédente et des champs de la ligne, hors `apply_id`, écrits dans la transaction de la ligne ; nuls pour les lignes d'avant, la chaîne part de la première qui en a), et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Les deux empreintes sont couvertes par le déclencheur. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour : d'un seul tenant depuis la plus ancienne, après l'écriture d'une ligne `audit.purge` qui porte l'empreinte de la dernière effacée (`last_deleted_hash`). `kagu admin audit verify` (root, sans le serveur) relit la chaîne et nomme la ligne où elle se rompt : ligne effacée au milieu, ligne modifiée, ligne sans empreinte après le début de la chaîne. Coût : sans clé, la chaîne détecte une copie ou une suppression maladroite, pas un attaquant qui réécrit toute la base ; effacer les dernières lignes ne se voit pas, la tête n'étant gardée nulle part (ni dans un ordre, ni dans journald : après la v2) |
+| Machine Kagu, `state_dir` | `kagu.db` | Le journal d'audit : la table `audit_events`, une ligne par geste réussi qui écrit un objet déclaré ou une autorité : `at`, `actor_kind`, `actor_name` et `actor_label` (le nom que portait l'acteur à l'instant du geste, nullable : migration `017_audit_actor_label.sql`), `action`, `object_kind`, `object_id`, `object_name` recopié, `details` (JSON plat de textes) et `apply_id` quand un apply l'a écrit, `prev_hash` et `hash` (migration `096_audit_chain.sql` : SHA-256 de l'empreinte de la ligne précédente et des champs de la ligne, hors `apply_id`, écrits dans la transaction de la ligne ; nuls pour les lignes d'avant, la chaîne part de la première qui en a), et une ligne `manifest.apply` par passage d'`apply` confirmé, qui porte son propre `apply_id` (empreintes du fichier et du plan, comptes, nombre de signaux ; jamais le fichier ni le plan). **Aucun secret** : ni mot de passe, ni jeton, ni secret, ni URL de webhook (« Le journal d'audit ») | Ajout seul : un déclencheur refuse toute modification d'une ligne, hors la mise à nul du lien `apply_id` (`ON DELETE SET NULL`). Pas de clé étrangère vers l'objet : la ligne lui survit. Les deux empreintes sont couvertes par le déclencheur. Purgé après **un an** (`audit.Retention`), avec les alertes, au démarrage puis une fois par jour : d'un seul tenant depuis la plus ancienne, après l'écriture d'une ligne `audit.purge` qui porte l'empreinte de la dernière effacée (`last_deleted_hash`). `kagu admin audit verify` (root, sans le serveur, base ouverte en lecture seule : aucune migration posée) relit la chaîne et nomme la ligne où elle se rompt : ligne effacée au milieu, ligne modifiée, ligne sans empreinte après le début de la chaîne. Coût : sans clé, la chaîne détecte une copie ou une suppression maladroite, pas un attaquant qui réécrit toute la base ; effacer les dernières lignes ne se voit pas, la tête n'étant gardée nulle part (ni dans un ordre, ni dans journald : après la v2) |
 | Machine Kagu, `state_dir` | `kagu.db` | L'envoi du journal : la table `audit_deliveries`, une ligne par (événement, canal qui reçoit le journal) : `status` (`pending`, `delivered`, `failed`), `attempts`, `reason` et `code` du dernier essai, `next_attempt_at`. Réservée dans la transaction de l'événement. **Aucun contenu** : le message se refait de l'événement, relu à l'envoi (« Le journal d'audit › Envoi aux canaux ») | Part avec son événement (la purge à un an) et avec son canal (`ON DELETE CASCADE`) |
 | Machine Kagu, `state_dir` | `kagu.db` | Les ordres envoyés aux agents : `action_runs` (identifiant, genre `action`, paramètres sans secret `params`, machine et agent en `set null` avec `machine_name` recopié, état, `refusal_reason`, `not_after`, rang `seq` unique par agent, `requested_by` recopié de l'acteur, `requested_by_label` son nom lisible (migration `049`), `requested_at`, `finished_at` ; un seul run ouvert par service hors veto, l'index `action_runs_service_busy`, migration `066`, « Comment un service se déploie ») et leur sortie, `run_logs` (rang, instant, flux, ligne ; `stripped`, le serveur y a remplacé un caractère, migration `091` ; 64 lignes au plus par run), partie avec son run (`cascade`). Écrit **avant** que l'ordre ne parte (« Comment un ordre part et revient ») | Un run survit à sa machine et à son agent : c'est une trace. Purgé à 90 jours (`action.Retention`) avec sa sortie, par la boucle des ordres. La sortie est ce que l'agent a écrit, filtrée par le serveur à la réception (`untrusted.Strip`, R-G1-4) : rien n'y est masqué |
 | Machine Kagu, `state_dir` | `kagu.db` | Les étapes cochées d'un geste suivi (migrations `057`, puis `063` pour `run_id`) : `gesture_steps` (`subject` préfixé, `run:<id>` pour un ordre, `enrollment:<id du jeton>` pour l'arrivée d'une machine (voir « L'arrivée d'une machine »), `chain:<sujet>` pour un enchaînement d'ordres (voir « Les ordres enchaînés ») ; `position`, l'ordre d'affichage ; `key`, la clé du catalogue ; `state` `running`, `done`, `failed` ou `skipped` ; `detail`, 200 caractères au plus, nettoyé par `untrusted.Strip` ; `at` ; `source_addr`, nul pour un run ; `run_id`, le run d'un maillon `chain:`, nul hors `chain:` ou tant que l'ordre du maillon n'est pas connu parti). **Aucune clé étrangère** : un run purgé ou un jeton expiré ne bloque rien | La purge des runs efface elle-même les lignes `run:<id>` des runs purgés, et les sujets `chain:` entiers dont la dernière étape a plus de 90 jours, dans sa transaction ; la purge des jetons du démarrage (`PurgeTokens`), les lignes `enrollment:<id>` de tout jeton qui n'est plus (purgé, annulé, remplacé). Le détail est ce que l'agent a écrit, nettoyé, rien n'y est masqué |
 | Machine Kagu, `state_dir` | `kagu.db` | Les versions des services : `service_releases` (migration `069`), une ligne par déploiement envoyé (`docker.deploy`, `docker.update`) : rang `number` par service (jamais réutilisé, jamais affiché), `label` (le nom, 64 caractères au plus, `CHECK`, migration `076` : celui que l'opérateur donne, sinon l'étiquette de l'unité principale ; vide pour une unité épinglée par empreinte seule ou un instantané illisible à la migration), `state` parmi les six de `deploy.ReleaseStates` (`CHECK`), `snapshot` (la déclaration à l'envoi, en JSON aux noms du corps de l'API), `compose_sha256` (le `compose.yml` envoyé), `image_digests` (migration `077`, JSON `{"<unité>":"sha256:…"}` du rapport de l'agent, nul s'il n'en a rapporté aucune), `reverts_number` (migration `081`, le rang que reprend un retour, nul sinon), `pre_deploy_ran` (migration `084`, 0/1 : l'agent rapporte avoir lancé les commandes d'avant, `deploy.pre_deploy_ran` de son résultat, la dernière ratée comprise ; jamais sur leur seule présence dans l'ordre), `judged_by` (`none` tant que rien ne juge la santé ; `healthcheck` ou `stable` quand l'agent l'a jugée, lu du rapport, « Comment un service se déploie » ; `probes` quand l'agent est revenu après le veto d'une sonde liée, « Le retour de version d'un service »), `reason`, `run_id`, l'auteur recopié (`actor_kind`, `actor_name` : le compte ou le nom du jeton, jamais la session), `requested_at`, `settled_at`. L'instantané cite chaque fichier déclaré par son empreinte (`units[].files[]` : `name`, `path`, `sha256`) et `conf_dir`, **jamais le contenu**, qui vit une fois dans `file_contents`. Une `active` et une `pending` au plus par service (deux index uniques). **Aucune valeur de secret** : l'`.env` part avec l'ordre, jamais dans une version (« Comment un service se déploie ») L'instantané porte les réglages de la déclaration (`units[].env`, valeurs visibles par R-D3-6, et `expose`, `depends_on`, `health`) : un jeton les lit au niveau 0 dans `…/releases`, comme il lit déjà le `compose` rendu dans `params` de `GET /api/actions` ; la fiche et la liste de l'annuaire les rendront au même format avec T06-36. Jamais le `.env`. | 50 par service : l'écriture d'une version efface les plus vieilles au-delà, jamais l'active, celle vers laquelle elle reviendrait, une `pending` ou une `awaiting_decision` (`deploy.ReleasesToDrop`) ; les contenus de fichiers que seules ces versions citaient partent avec elles (`store.purgeFileContents`). Part avec son service (`cascade`) ; survit à son run, que la purge des 90 jours emporte (`run_id` passe à nul) |
 | Machine Kagu, `state_dir` | `kagu.db` | Le rattachement des conteneurs à l'annuaire : `containers.unit_id` (l'unité déclarée, nulle tant que rien ne rattache) et `containers.match_level` (`label`, `compose` ou `name`), recalculés à chaque rapport et après chaque écriture de l'annuaire ; la table `ignored_keys` (machine, genre `compose_service` — valeur `projet/service` —, `compose_project` ou `container_name`, valeur) des conteneurs que l'opérateur dit voulus. Les deux labels du produit que le conteneur porte, `containers.label_service` et `containers.label_unit` (texte, vides par défaut) et `containers.label_invalid` (0 ou 1 : des labels de la marque étaient là, mal formés), pour que le rapprochement relise la valeur sans la demander à l'agent ; aucun autre label n'est gardé. Aucun secret, aucun identifiant Docker : une clé d'observation survit à la recréation du conteneur | `unit_id` passe à nul quand l'unité est supprimée (`ON DELETE SET NULL`), `ignored_keys` part avec sa machine. Pas de purge : l'opérateur retire une clé d'un geste |
-| Machine Kagu, `state_dir` | `kagu.db` | Les captures de journal à l'échec : `service_log_captures` (migration `090`), une ligne par unité d'un service qui a échoué : `service_id` (`ON DELETE CASCADE`), `machine_id`, `unit`, `reason` (`deploy_failed`, `rolled_back`, `unhealthy`, `exited`, `restarting`, `CHECK`), `captured_at`, `lines` (les lignes, une par ligne, 8 Kio au plus, `CHECK`), `truncated`, `masking` (`env` : chaque valeur de l'`.env` l'était ; `env_partial` : une valeur de moins de 6 octets ou un `.env` que dotenv refuse laisse une part visible). **Masquées par l'agent** (`envSecrets`, R-D3-9) : le serveur ne connaît pas les valeurs (R-SEC-1) et ne masque rien ; il nettoie le texte reçu (`untrusted.Strip`) et refuse une capture hors des bornes. Ce que l'application écrit dans ses logs et que le masque ne reconnaît pas (une valeur de 5 octets, un jeton qui n'est pas dans l'`.env`) **s'y trouve en clair** : c'est le coût de la capture | 30 jours (`agentwire.LogCaptureRetention`, purgées avec les runs), 5 par unité et 80 par service au plus (`MaxCapturesPerService` ; l'écriture efface les plus vieilles : l'agent choisit le nom d'unité, un signal sous 64 noms ne gonfle pas la base ; coût : un bruit de noms peut chasser les captures d'unités plus anciennes), et avec le service |
+| Machine Kagu, `state_dir` | `kagu.db` | Les captures de journal à l'échec : `service_log_captures` (migration `090`), une ligne par unité d'un service qui a échoué : `service_id` (`ON DELETE CASCADE`), `machine_id`, `unit`, `reason` (`deploy_failed`, `rolled_back`, `unhealthy`, `exited`, `restarting`, `CHECK`), `captured_at`, `lines` (les lignes, une par ligne, 8 Kio au plus, `CHECK`), `truncated`, `masking` (`env` : chaque valeur de l'`.env` l'était ; `env_partial` : une valeur de moins de 6 octets ou un `.env` que dotenv refuse laisse une part visible). **Masquées par l'agent** (`envSecrets`, R-D3-9) : le serveur ne connaît pas les valeurs (R-SEC-1) et ne masque rien ; il nettoie le texte reçu (`untrusted.Strip`), note `stripped` (migration `099`, 1 si une ligne a perdu un caractère ; posé par le serveur, jamais lu de l'agent) et refuse une capture hors des bornes. Ce que l'application écrit dans ses logs et que le masque ne reconnaît pas (une valeur de 5 octets, un jeton qui n'est pas dans l'`.env`) **s'y trouve en clair** : c'est le coût de la capture | 30 jours (`agentwire.LogCaptureRetention`, purgées avec les runs), 5 par unité et 80 par service au plus (`MaxCapturesPerService` ; l'écriture efface les plus vieilles : l'agent choisit le nom d'unité, un signal sous 64 noms ne gonfle pas la base ; coût : un bruit de noms peut chasser les captures d'unités plus anciennes), et avec le service |
 | Machine Kagu, `state_dir` | `kagu.db` | Les conteneurs : une fiche par conteneur dans `containers` (nom, projet Compose, image, état Docker, code de sortie, tué faute de mémoire, tué sans arrêt demandé, arrêt demandé, santé, ports publiés, mode réseau, privilégié, dépendances déclarées, dates ; depuis la migration `078`, chaque montage (`mounts` : type, nom d'un volume, source sur la machine, chemin dans le conteneur, nature de la source d'un chemin de l'hôte, `dir` ou `file`, relevée par `Lstat` sans rien ouvrir), les capacités ajoutées `cap_add`, les périphériques `devices`, `image_built_here` : ce que la prise en main lit. **Jamais** un nom ni une valeur d'un `.env`), ses transitions dans `container_events`, ses mesures dans `container_samples`, ce que chaque machine dit de son Docker dans `machine_engines` | Purgés : transitions après 90 jours, fiche d'un conteneur détruit après 30 jours avec ses transitions et mesures, mesures après 48 h ; plafonnés par machine (fiches vivantes, archivées, transitions, cadence des mesures : « Comment les conteneurs sont suivis », point 6). **L'extrait de journal** d'un arrêt anormal (50 lignes, 10 Kio) est stocké en clair sur la transition : ce qu'une application écrit dans ses logs peut s'y trouver |
 | Machine Kagu, `state_dir` | `kagu.db` | Les clés SSH autorisées que chaque agent relève (migration `011_ssh_keys.sql`) : `ssh_reports` (une ligne par machine : relevé tronqué ou non, instant), `ssh_accounts` (machine, compte, uid, état `read`, `none`, `denied`, `unsafe` ou `too_large`, relevé tronqué, lignes ignorées) et `ssh_keys` (compte, fichier `authorized_keys` ou `authorized_keys2`, **empreinte SHA256**, type, taille en bits, commentaire borné à 64 octets, noms d'options reconnus). **Jamais le contenu d'un fichier ni la clé publique entière** : l'empreinte ne remonte pas à la clé | Remplacé en entier à chaque relevé retenu, dans une transaction : ce qu'une machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « clés SSH relevées » |
 | Machine Kagu, `state_dir` | `kagu.db` | Les unités systemd que chaque agent relève (migration `029_systemd_units.sql`) : `systemd_reports` (une ligne par machine : systemd lu ou non, raison, relevé tronqué ou non, instant) et `systemd_units` (machine, **nom** de l'unité de service, état de chargement, état d'activité, sous-état : trois mots de listes fermées). **Jamais** la description, le fichier de l'unité, ses `Environment=`, son processus ni son groupe de contrôle | Remplacé en entier à chaque relevé retenu, dans une transaction : une unité que la machine ne dit plus disparaît. Pas de purge d'âge. La machine retirée emporte tout (`ON DELETE CASCADE`), et le plan de suppression compte « unités systemd relevées » |
@@ -398,6 +398,16 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    (« Comment un ordre part et revient »). Un agent d'une autre version reçoit
    `426 protocol_unsupported`, sur chaque chemin `/agent/…`,
    `/agent/challenge` du protocole 1 compris.
+   **Le serveur pose son protocole (`Kagu-Agent-Protocol`) sur chaque réponse
+   `/agent/…`**, refus compris. Un agent qui lit un protocole plus ancien que
+   le sien le dit : « le serveur est plus ancien que l'agent (protocole N,
+   l'agent attend M) : mettez le serveur à jour », à l'écran de l'opérateur et
+   dans son journal. Un ordre dont la signature ne se vérifie pas, reçu sur un
+   flux ouvert par un tel serveur, est refusé `server_older` et non
+   `bad_signature`. **La version se lit dans l'en-tête, jamais dans un corps
+   non vérifié.** Un serveur d'avant cette annonce ne pose pas l'en-tête :
+   l'agent garde alors le texte général. Le cas inverse (agent plus ancien)
+   garde `action.agent_outdated`.
    À l'ouverture du flux, un agent du protocole 3 **annonce les genres
    d'ordres qu'il sait exécuter**, en un seul en-tête :
    `Kagu-Agent-Order-Kinds: agent.ping@1,agent.update@1,…`, chaque genre
@@ -429,7 +439,7 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    | `401 bad_proof` | la signature n'est pas celle de la clé de l'agent | s'arrête (code 2) et le dit |
    | `401 revoked` | la signature est la bonne, mais l'opérateur a révoqué l'agent | s'arrête (code 2) et dit de ré-enrôler |
    | `404 machine_not_found` | machine retirée, ou sans agent | s'arrête (code 2) et le dit |
-   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) et dit d'installer le même binaire que sur la machine Kagu |
+   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) ; dit d'installer le même binaire que sur la machine Kagu, ou de mettre le serveur à jour si l'en-tête de protocole de la réponse est plus ancien |
 
    Ré-enrôler garde l'identifiant de la machine et son historique : un
    **nouvel agent** est inscrit, l'ancien révoqué dans la même transaction.
@@ -1320,8 +1330,8 @@ démarrage ou à la prochaine montée.
 `GET /api/catalog` (la dernière version de chaque modèle, par nom, avec les
 quatre catégories du filtre : `files`, `web`, `tools`, `security`) et
 `GET /api/catalog/{name}[?machine=<id>]` (la fiche) sont des lectures de session :
-**fermées aux jetons** (403, R-A4-15, R-D6-13 : textes de modèle sans la marque
-`model_text` jusqu'à T11-02). **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
+**ouvertes aux jetons** (R-A4-15, R-D6-13) : le titre, le résumé et les noms d'un
+modèle importé y sortent marqués `model_text`, ceux d'un officiel non. **Rien n'est écrit** : `TestCatalogDetailChangesNoTable`
 compare la base entière avant et après. La grille et la fiche écartent les
 imports masqués (`importSetAside`) avant de prendre la plus haute version.
 
@@ -1364,10 +1374,8 @@ fermé à tout jeton, et le modèle porte la marque « importé » (`source =
 
 Les textes d'un modèle importé (titre, résumé, `help` d'une variable) sont ceux
 d'un tiers (R-D6-13) : l'écran les montre en texte brut. **Aucune route
-qu'un jeton lit ne les livre aujourd'hui**, et un test le tient ; la lecture du
-catalogue par jeton naît avec la marque `source: "model_text"` (T08-03,
-T11-02). Coût : tant que la marque n'existe pas, le catalogue ne se lit pas par
-jeton ; un SVG d'un tiers ne s'importe pas du tout, même sain, parce qu'il
+qu'un jeton lit ne les livre sans la marque** `source: "model_text"`, et un test le
+tient. Coût : un agent lit le titre d'un modèle importé dans un objet ; un SVG d'un tiers ne s'importe pas du tout, même sain, parce qu'il
 serait servi depuis l'adresse de l'interface.
 
 Un modèle officiel qui arrive dans une version **après** un modèle importé de
@@ -1414,6 +1422,27 @@ déploiement est refusé (`MissingVariablesOf`).
 Coût : un rechargement de la page, ou un autre navigateur, perd la valeur : le
 « Déployer » est refusé et il faut la poser depuis l'onglet Variables. Un jeton
 ne peut pas installer un modèle qui demande un secret.
+
+#### Mettre à jour un modèle installé
+
+La mise à jour d'un modèle se **calcule** : la dernière ligne de `catalog_models`
+du nom du service a une version plus haute que `model_version` (R-D6-8). Pas de
+table de propositions. Une carte sur la fiche du service la montre
+(`GET /api/directory/services/{id}/model-update`) ; « Appliquer les images »
+l'envoie (`POST /api/directory/services/{id}/actions/update-model`, verbe
+`service.model.update`, niveau 3, fermé aux jetons, corps `{"version": n}`).
+
+| Étape | Ce qui se passe |
+| --- | --- |
+| Comparer | `manifest.PlanModelUpdate` compare la déclaration du service au modèle le plus récent, sans rien écrire. Le nom, la machine, le titre, le rangement et la politique de mise à jour de chaque unité sont ceux de la personne : ils ne comptent pas dans la différence |
+| Images | Une unité qui garde son dépôt et change de version ou d'empreinte est une image à déployer. L'envoi passe par `deploy.DeployImages` : le même chemin, le même verrou et le même filet de retour que toute montée d'image |
+| Unité sautée | Une unité hors `watch` (`hold`, `ignore`) n'est pas touchée : la règle est `directory.Unit.IsWatched`, celle d'`OfferedVersion`. La carte et la réponse la nomment ; son image reste dans le reste |
+| Le reste | Une variable, une unité de plus, un réglage changé, l'image d'une unité sautée : affiché en différence YAML, **jamais appliqué** : à reporter à la main (R-VIE-2) |
+| Refus | `catalog.model_changed` (409) si la version envoyée n'est plus la plus récente ; `catalog.model_update_nothing` (409) s'il n'y a aucune image à déployer |
+
+Coût : `model_version` ne bouge pas. La carte reste tant que le reste diffère du
+modèle ; elle s'efface seule quand la personne l'a reporté à la main. La
+déclaration ne se met à jour que d'images, jamais d'une variable.
 
 #### Le modèle Forgejo
 
@@ -2740,14 +2769,15 @@ lues dans `gesture_steps` dans l'ordre), `release` (la version du service que
 ce run a produite : rang, nom, état, raison, `reverts_number` ; null sans
 version) et `waited`. `wait` retient la réponse jusqu'à la fin du run, **60 s
 au plus** (une valeur plus grande est ramenée à 60 ; `400 bad_query` sur une
-valeur illisible ou négative) ; au délai, l'état du moment, `waited: true`. La
+valeur illisible ou négative) ; au délai, l'état du moment, `waited: true` ; au-delà de 4 attentes à la fois
+pour un jeton, l'état du moment tout de suite, `waited: false`. La
 route a sa propre durée d'écriture (75 s, `ownBoundRoutes`), la durée générale
 de 30 s la couperait. **Hors portée : `404`**, comme un run inconnu : un jeton
 limité à des machines ne suit que les runs de ses machines, un jeton limité à
 des invités suit un run qui nomme un invité seulement si cet invité est admis ;
 un run sans invité se juge sur sa machine, comme son verbe ; un run dont
-la machine a disparu est hors de toute portée limitée. Pour un jeton, `output` et `steps[].detail` (textes de
-l'agent) sont retenus jusqu'à la marque de T11-02 (R-A4-15) ; l'écran les lit.
+la machine a disparu est hors de toute portée limitée. Pour un jeton, `run.output[].line` et `steps[].detail` (textes de
+l'agent) sortent marqués, source `command_output` (R-A4-15, ARB-305) ; l'écran les lit en clair.
 Coût : une attente tient
 une requête ouverte jusqu'à 60 s ; le plafond d'attentes par jeton reste à poser.
 
@@ -4554,7 +4584,7 @@ borne, il ne croit pas.
 | La lecture | `GET /api/machines/{id}/maintenance`, niveau 0, ouverte aux jetons en lecture ; aucune route d'écriture (R-E1-8). Rend l'état, les comptes, les noyaux, la liste et la fin de maintenance du système si l'opérateur l'a activée | `api_maintenance.go` |
 | L'état | `not_observed` : pas de relevé, pas d'`apt`, ou `apt` en échec (la raison fermée est rendue). `lists_stale` : listes jamais rafraîchies ou de plus de 7 jours **au moment de la lecture** : aucun compte, aucune liste. `observed` : les comptes valent. **Aucun état ne dit « à jour »** (R-E1-5, R-E1-6) | `Snapshot.StateAt` |
 | Le redémarrage | Rendu dans tous les états où `apt` existe : le noyau ne dépend pas des listes | `maintenanceOf` |
-| Le texte venu de dépôts tiers | Noms de paquets, versions, noyaux : champs de tiers, source `systemd_unit`. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) ; la personne les lit. Les comptes, la date des listes et le drapeau de sécurité sortent sans marque (R-E1-10) | `maintenanceThirdPartyFields` |
+| Le texte venu de dépôts tiers | Noms de paquets, versions, noyaux : champs de tiers, source `systemd_unit`. Un jeton les reçoit marqués (`untrusted`) ; la personne les lit tels quels. Les comptes, la date des listes et le drapeau de sécurité sortent sans marque (R-E1-10) | `machine.maintenance.read` du registre |
 
 Le coût : une machine dont l'agent se tait garde son dernier relevé, et la
 lecture le vieillit : après 7 jours sans rafraîchissement des listes, elle
@@ -4600,11 +4630,11 @@ jamais l'agent** : tout vient de la base (G1 R-G1-1).
 | La route | Niveau 0, ouverte aux jetons en lecture ; machine inconnue : 404. Document `"schema": "diagnosis/1"`, clés stables | `api_diagnosis.go`, `apiTokenRoutes` |
 | Machine éteinte | Elle répond quand même, sans ordre écrit, sans événement poussé à l'agent, sans prendre une des 16 places de lecture de journaux : les journaux d'un conteneur, eux, se lisent en direct chez l'agent | `TestR_G1_1_*` |
 | L'âge | `online` : l'état de la machine (`machine.PresenceState`, le même que la liste), `last_signal_at`, `age_seconds`, et `fresh` (`machine.Observed` : des nouvelles de moins de `LostAfter`). Une machine hors ligne est `offline`, jamais « en marche » (R-G1-2). Chaque section lue date son relevé de même | `view/diagnosis/online.go` |
-| Ce qui manque | Une section sans relevé dit `not_observed`, ce qu'un jeton ne reçoit pas dit `withheld` ; jamais une liste vide à la place (R-G1-6). Entretien : l'état d'E1 tel quel (`not_observed`, `lists_stale`, `observed`) ; exposition : `not_observed` sans relevé de ports ni de clés ; disque : sans lecture, ou sans montage ; droits : sans agent actif ou avant son premier rapport ; écarts : sans Docker rapporté par l'agent | `view/diagnosis` |
+| Ce qui manque | Une section sans relevé dit `not_observed` ; jamais une liste vide à la place (R-G1-6). Entretien : l'état d'E1 tel quel (`not_observed`, `lists_stale`, `observed`) ; exposition : `not_observed` sans relevé de ports ni de clés ; disque : sans lecture, ou sans montage ; droits : sans agent actif ou avant son premier rapport ; écarts : sans Docker rapporté par l'agent | `view/diagnosis` |
 | Le disque | La dernière lecture, par montage (utilisé, libre, pourcentage). Un montage au-delà de 95 % est `full`, passe en tête et allume `disk.full` | `view/diagnosis/disk.go` |
 | Les droits | Les droits que l'agent a rapportés, leur échéance, le jeu, et ceux qui ne s'exercent pas avec la raison de l'agent. Le dossier nomme ce qui manque ; la ligne de commande qui le pose n'y est pas (R-G1-8) | `view/diagnosis/rights.go` |
 | Les ordres | Les dix derniers, du plus récent, avec leur sortie (déjà filtrée des caractères de contrôle à la réception, R-G1-4) ; `truncated` dit `orders` quand il y en a d'autres. Le geste en cours est le premier ordre non fini | `view/diagnosis/orders.go` |
-| Le texte de la machine | Nom d'hôte, système, version de l'agent (source `host_name`) et sortie d'un ordre (`command_output`) : champs de tiers. Un jeton ne les reçoit pas tant que la marque `untrusted` n'existe pas (T11-02) : `withheld` ; la personne les lit | `diagnosis.ThirdPartyFields` |
+| Le texte de la machine | Nom d'hôte, système, version de l'agent (source `host_name`) et sortie d'un ordre (`command_output`) : champs de tiers. Un jeton les reçoit marqués (`untrusted`) ; la personne les lit tels quels | `machine.diagnosis.read` du registre |
 | « À traiter » | Chaque ligne `machine_offline` porte `diagnosis`, l'adresse du dossier ; les autres genres n'en ont pas encore | `attention.Line.Diagnosis` |
 
 Le coût : le dossier relit tout à chaque appel (relevés, alertes, écarts,
@@ -5316,6 +5346,7 @@ service déclare : ni explorateur du disque, ni fichier rempli (R-D4-5).
 | Pièce | Ce qu'elle fait | Où |
 | --- | --- | --- |
 | La lecture | `GET /api/directory/services/{id}/files` → `{"files": [{unit, name, path, mount, size, sha256, refs, content, pending}]}`, par unité puis position ; `GET …/files/{unit}/{name…}` rend un seul fichier (le nom garde ses `/`, un `%2F` est refusé `400 bad_path`). `content` est le texte **déclaré**, avec ses `{{kagu:NOM}}` ; `mount` est l'endroit où le conteneur le voit (`path`, ou `conf_dir` + nom) ; `sha256` est l'empreinte que la modification renverra | `edge/server/api_service_files.go` |
+| Qui lit | La session, et un jeton au niveau 0 (`apiTokenRoutes`). Un jeton lit tout **sauf `content`**, rendu vide (`withoutContent`) : le texte d'un fichier est un texte que Kagu n'a pas écrit, et aucune des onze sources ne couvre le contenu d'un fichier déclaré (R-GESTE-7) | `route_access.go`, `api_service_files.go` |
 | Qui lit | La session, et un jeton au niveau 0 (`apiTokenRoutes`). Un jeton lit tout **sauf `content`**, rendu vide (`withoutContent`) : le texte d'un fichier est un texte que Kagu n'a pas écrit, et sa forme marquée non fiable naît avec T11-02 (R-GESTE-7). Même règle sur les ordres (`GET /api/actions`) : sous un jeton, `withoutOrderText` retire des `params` le `compose` et le `content` de chaque fichier ; les noms et `sha256` restent | `route_access.go`, `api_service_files.go` |
 | « Attend le prochain déploiement » | `pending` : le fichier est ajouté ou change contre l'instantané de la version active (`deploy.ReleasePendingFiles`, par `directory.FileChanges`, texte relu par empreinte) ; sans version active, tous les fichiers attendent | `domain/deploy/release.go` |
 | L'écriture | Un `PUT /api/directory/services/{id}` (`service.declare`) dont l'unité porte `files` : la liste **remplace** tous les fichiers de l'unité. Chaque fichier peut porter `read_sha256`, l'empreinte du texte lu. L'écran envoie les fichiers de l'unité avec chacun son empreinte ; un fichier neuf porte `""` | `fileRequest`, `lib/serviceFiles.ts` (`withFiles`) |
@@ -6605,9 +6636,9 @@ front écrit) :
 - **Le texte d'un tiers** : un seul champ du verdict (`answer.received`, le
   sujet du certificat présenté) porte du texte reçu ; il passe par
   `untrusted.Strip` puis `Bound`, jamais dans une raison ni une phrase. Il
-  sort par la fiche et par « Vérifier », deux routes fermées aux jetons ; la
-  forme marquée `{"untrusted": true, "source": "probe_response", …}` naît avec
-  T11-02 (ARB-28).
+  sort par la fiche, fermée aux jetons, et par « Vérifier », ouverte aux jetons
+  sous la forme marquée `{"untrusted": true, "source": "probe_response", …}`
+  (T11-02, ARB-28).
 - **Quand** : après chaque déploiement ou montée réussis (`action.Record` dit
   `ServiceDeployed` à l'annuaire, qui juge comme un travail de `serve` : il porte
   son contexte, `serve` l'attend avant de fermer la base, et un arrêt n'écrit
@@ -6618,9 +6649,10 @@ front écrit) :
   `host`, `path`, `kind`, `verdict`, nul tant que rien n'est relevé) ; la liste
   des services, que les jetons lisent, ne les porte pas.
   `POST /api/directory/services/{id}/addresses/actions/check` refait le verdict et
-  le rend. **Session seule**, hors du registre des verbes : une lecture par POST
-  (`service.address.check`), inscrite au niveau 0 et fermée aux jetons tant que
-  le texte reçu de la sonde n'est pas marqué (R-A4-15, ARB-28).
+  le rend. Hors du registre des verbes : une lecture par POST
+  (`service.address.check`), inscrite au niveau 0 et **ouverte aux jetons** : le
+  texte reçu de la sonde y sort marqué `probe_response` (R-A4-15, ARB-28,
+  T11-02).
 - **L'état d'une adresse** a une seule définition : `Verdict.Tone`, le ton de sa
   pire ligne (`idle` si rien n'a été essayé) ; `Verdict.IsBad` (rouge) en tire
   « en défaut ». L'API rend `tone` sur chaque adresse, la liste « à traiter »
@@ -8032,8 +8064,14 @@ Le serveur HTTP borne ce qu'un client garde ouvert (R-A2-18).
   `X-Forwarded-For` venu d'un pair absent de `trusted_proxies` une fois par
   minute et par pair (`WARN X-Forwarded-For ignored`) : l'en-tête est ignoré
   et tous les clients de ce mandataire se partagent une source.
-- **Pas encore posé** : le plafond de 4 attentes longues `?wait=` par jeton
-  vient avec D8 (`GET /api/actions/{id}`).
+- **Les attentes `?wait=`** d'un jeton (`GET /api/actions/{id}`) : 4 à la
+  fois (`run_waits_per_token`, `DefaultRunWaitsPerToken`). La cinquième reçoit
+  tout de suite l'état du moment, `200`, `waited: false` : pas de `429`, un
+  `curl -f` ne doit pas échouer alors que rien n'a raté. La place est rendue à
+  la fin de l'attente, ou sur une erreur. Il n'y a pas de plafond d'attentes
+  pour tous les jetons ensemble : le plafond de connexions en tout
+  (`max_connections`) les borne. *Coût :* un agent qui suit cinq runs à la fois
+  par `?wait=` doit relire le cinquième en boucle.
 
 ## Comment un agent IA lit Kagu
 
@@ -8125,11 +8163,13 @@ en `403 bad_host`.
 
 **Les lectures de niveau 0** (`verb.Default.Readings()`, `internal/gesture/verb/reads.go`) :
 chaque lecture de l'API est **nommée au registre** à côté des verbes (`Reading` : un
-nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). 42 sont ouvertes
-aux jetons (`Token`), toutes en `GET` ; les autres sont fermées et disent pourquoi
-(`Reason`) : champs venus d'ailleurs pas encore marqués (R-A4-15), accès, plan d'un
-geste qu'aucun jeton ne porte, ou plus large qu'une portée. Deux lectures se font
-par `POST` (`service.address.check`, `machine.base_domain.check`), fermées. Il n'y a
+nom, une route ; ce n'est pas un verbe, on ne la coche pas, R-A4-2). 50 sont ouvertes
+aux jetons (`Token`), 49 en `GET` et une en `POST` (`service.address.check`, une lecture
+qui n'écrit rien) ; les 58 autres sont fermées et disent pourquoi (`Reason`) : champs
+venus d'ailleurs pas encore marqués (R-A4-15), accès, plan d'un geste qu'aucun jeton ne
+porte, ou plus large qu'une portée. Une autre lecture par `POST`
+(`machine.base_domain.check`) est fermée. Chaque lecture ouverte dit ses champs de
+tiers et son filtre de portée (« Le texte de tiers et la portée des lectures »). Il n'y a
 plus de seconde liste : `tokenAccessOf` lit le registre. Un test (`TestR_GESTE_1_*`,
 `TestAPIToken_*`) vérifie que chaque entrée est une vraie route et que **toute
 autre route de l'API, y compris `POST /api/settings/api-tokens`, répond 403 à un
@@ -8162,9 +8202,9 @@ en crée un autre. Coût : un agent doit être rebranché pour relire les journa
 | Domaine | Routes |
 | --- | --- |
 | Session, compteurs | `/api/session`, `/api/counts` |
-| Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox`, `…/exposure` (nom de compte et commentaire de clé retirés : « Ce qui écoute sur une machine ») |
+| Machines | `/api/machines`, `/api/machines/{id}`, `…/network`, `…/resources`, `…/proxmox`, `…/exposure` (nom de compte et commentaire de clé marqués : « Ce qui écoute sur une machine ») |
 | Conteneurs | `/api/containers`, `/api/containers/{id}`, `…/logs` (sa case) |
-| Annuaire | `/api/directory/services`, `/api/directory/gaps`, `/api/manifest/export` |
+| Annuaire | `/api/directory/services`, `/api/directory/gaps`, `/api/manifest/export`, « Vérifier » une adresse (`POST …/addresses/actions/check`), le catalogue (`/api/catalog`, `/api/catalog/{name}`) |
 | Tâches, sondes | `/api/jobs`, `/api/jobs/{id}`, `/api/probes`, `/api/probes/{id}` |
 | Disponibilité publique | `/api/directory/projects`, `/api/directory/projects/{id}` (la publication y est lue), `/api/status/components`, `/api/status/incidents` |
 | Alertes | `/api/alerts`, `/api/alerts/{id}`, `/api/alerts/channels` |
@@ -8174,6 +8214,45 @@ en crée un autre. Coût : un agent doit être rebranché pour relire les journa
 Exclus volontairement : les flux (`/api/events`, `…/logs/stream`), tout
 `/api/settings/*` et `/api/auth`, la clé du serveur, les plans de suppression,
 toute écriture qui n'est pas un verbe (section suivante).
+
+### Le texte de tiers et la portée des lectures
+
+Deux règles tiennent chaque lecture ouverte aux jetons (R-A4-15, R-A4-17, R-GESTE-7).
+Elles ont **un seul lieu** : le registre (`Reading`, `internal/gesture/verb/read.go`),
+lu par un seul encodeur (`tokenRead`, `internal/edge/server/token_read.go`). Pour la
+personne à l'écran, rien ne change : la marque et le filtre ne s'appliquent qu'à la
+réponse faite à un jeton. Le MCP servi par le serveur (T11-19, T11-20) passera par
+le même encodeur : la marque ne se pose jamais côté client.
+
+| Pièce | Ce qu'elle fait | Où |
+| --- | --- | --- |
+| Les champs de tiers | Chaque lecture ouverte liste (`ThirdParty`) les chemins de sa réponse que Kagu n'a pas écrits, chacun avec sa source ; ou dit `OwnText` : tout son texte est de Kagu. Ni l'un ni l'autre, ou les deux, et le registre refuse la lecture au démarrage. Un chemin dit les clés JSON, `[]` pour un tableau, `*` pour une table ; `Where` limite la marque aux objets dont un champ voisin vaut une valeur (le modèle importé, pas l'officiel) | `verb.Reading`, `TestR_A4_15_*` |
+| La marque | `untrusted.Mark(source, texte, borne, catalogue)` rend `{"untrusted": true, "source", "why", "text"}` : le texte passe par `Strip` (U+FFFD pour chaque octet invalide, caractère de contrôle ou de sens d'écriture) puis `Bound` (la borne de la source). `why` est la phrase du catalogue (`untrusted.why.<source>`), **fixe par source** : le texte ne va que dans `text`, jamais dans `why` | `kit/untrusted/mark.go` |
+| Les onze sources | `container_log`, `container_name`, `host_name`, `lease_name`, `probe_response`, `command_output`, `systemd_unit`, `file_name`, `model_text`, `release_label`, `token_declared` : une liste fermée, chaque source a sa phrase en français et en anglais et sa borne (256 octets pour un nom, 2 Kio pour un texte de sonde ou de modèle, 4 Kio pour une ligne de journal ou de sortie) | `untrusted.Sources()` |
+| L'encodeur | Pour un jeton, le handler s'exécute, sa réponse est gardée, relue, filtrée par la portée puis marquée, et renvoyée. Une réponse réussie qu'il ne sait pas relire ne part pas (500) : le doute ferme | `tokenRead`, `encodeFor` |
+| Le filtre de portée | Chaque lecture dit `environment`, `machine` ou `none` (aucun objet de portée : la session, les verbes du jeton, les canaux, les pare-feu). Elle dit aussi comment : `Rows` (les lignes d'une liste portent leur machine, leur service ou leur environnement, ou leur sorte et leur identifiant d'objet), `Subject` (le `{id}` nomme une machine, un service, un conteneur, une sonde, une tâche, un environnement ou un projet : jugé avant toute lecture), `ByHandler` (un compte que le handler fait dans la portée : `/api/counts`, `/api/alerts`) ou `Unscoped` | `verb.Rows`, `scopeJudge` |
+| Le juge | Un jeton sans limite voit tout. Un objet rangé par environnement (un service, un conteneur, une alerte de service, une version) se juge sur les environnements et les services de la portée, avec `serviceInReach` et `projectInReach` : ceux des verbes. Un jeton limité aux seules machines juge tout par la machine. **Une ligne sans objet de portée** (une connexion, un réglage, un compte, un objet retiré) **n'est rendue qu'à un jeton sans limite** : le doute ferme | `scopeJudge.inReach` |
+| Un objet hors portée | `403 api_token.out_of_scope`, comme un verbe : un 404 dirait à un jeton limité que l'objet existe ailleurs. Une liste rend les lignes de la portée ; son compte de lignes suit | `admitReadReach` |
+| `/api/counts` | Un jeton limité reçoit `scopedCountsResponse` : machines, projets (ceux dont tous les environnements sont dans la portée), tâches, conteneurs, sondes, alertes ouvertes, incidents ouverts et modules ; **sans** les mises à jour d'images ni les certificats, que le serveur ne compte que pour toutes les machines. Les règles sont celles de `countsOf` (`machine.CountPresence`, `heartbeat.NeedsAttention`, `container.NeedsAttention`) | `countsInReach` |
+| Les lectures non jugées | Douze lectures (`Unscoped`) ne sont ouvertes qu'aux jetons sans limite : le réseau Docker d'une machine, l'hôte Proxmox, l'avancement d'un enrôlement, les écarts de l'annuaire, l'export, la liste des sondes, les projets, les composants et les incidents de statut, l'aperçu et l'historique des sauvegardes. Leur filtre est nommé ; le serveur ne sait pas encore découper leurs objets | `Reading.Unscoped` |
+
+**La personne et le jeton ne lisent pas la même chose.** L'entretien d'une
+machine (E1), l'exposition (E2) et le dossier de diagnostic (G1) ne retirent plus
+rien à un jeton : leurs textes de tiers sortent marqués (`systemd_unit`,
+`host_name`, `command_output`). Le catalogue (D6) est lu par jeton : le titre,
+le résumé et les noms d'un modèle **importé** sortent `model_text` ; ceux d'un
+officiel, signé avec la version, restent des chaînes. « Vérifier » une adresse
+(D5) est une lecture par `POST` : le texte que la sonde a reçu (`answer.received`)
+sort `probe_response`. Le nom d'une version (D2) sort `release_label`, le « pour
+qui » déclaré d'un jeton dans l'audit `token_declared`.
+
+Coûts : un client qui lisait un nom en chaîne le lit désormais dans un objet
+(`text`), et une ligne de journal porte une phrase de plus de cent caractères ;
+le contenu d'un fichier déclaré (`content`) reste retiré à un jeton, aucune des
+onze sources ne le couvre ; les noms de service, de projet et d'environnement
+qu'un jeton peut poser ne sont pas marqués ; un jeton limité à des environnements
+voit toutes les machines (une machine n'est dans aucun environnement) ;
+l'invité Proxmox visé n'est pas jugé en lecture.
 
 ### Les verbes d'un jeton en écriture
 
@@ -9301,9 +9380,9 @@ toujours `listening` : Kagu ne voit pas le pare-feu, il ne dit jamais
 « exposé » ; `reach` à trois mots, `loopback`, `any`, `address`) et le relevé
 des clés SSH de la machine. **Champs de tiers** : le nom d'un compte et le
 commentaire d'une clé viennent de fichiers de la machine (source
-`host_name`) ; la personne les lit, **un jeton ne les reçoit pas** tant que la
-marque non fiable n'existe pas (T11-02). Coût : un agent IA lit les ports et
-les empreintes, pas à qui appartient une clé.
+`host_name`) ; la personne les lit tels quels, **un jeton les reçoit marqués**
+(`untrusted`). Coût : un agent IA lit le nom d'un compte et le commentaire d'une clé
+dans un objet, non en chaîne.
 
 **L'écran** : l'onglet **Exposition** de la fiche machine (`/machines/{id}/exposition`,
 onglet fixe) lit cette route et montre deux tableaux.
@@ -10726,7 +10805,7 @@ machine et ne passent pas par Traefik.
 
 Un seul port derrière Traefik : les agents appellent `/agent/…`, les tâches
 `/ping/…`, les visiteurs `/statut`, l'opérateur le reste, et un jeton d'API les
-32 lectures de sa liste, sur le même port. mcp-maison, lui, écoute à part, sur
+50 lectures de sa liste, sur le même port. mcp-maison, lui, écoute à part, sur
 le port 3000 de l'hôte de `listen` : c'est son propre routeur Traefik qui le
 sert aux clients des agents IA, et Kagu ne le met pas derrière le sien.
 
