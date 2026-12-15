@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -74,8 +75,8 @@ func TestReadCaptures_RefusesAClockAhead(t *testing.T) {
 		refused bool
 	}{
 		"now":              {captureNow, false},
-		"within tolerance": {captureNow.Add(agentwire.MaxCaptureFutureSkew), false},
-		"clock ahead":      {captureNow.Add(agentwire.MaxCaptureFutureSkew + time.Second), true},
+		"within tolerance": {captureNow.Add(clocksync.AgentClockTolerance), false},
+		"clock ahead":      {captureNow.Add(clocksync.AgentClockTolerance + time.Second), true},
 		"before retention": {captureNow.Add(-agentwire.LogCaptureRetention - time.Second), true},
 		"oldest kept":      {captureNow.Add(-agentwire.LogCaptureRetention), false},
 	} {
