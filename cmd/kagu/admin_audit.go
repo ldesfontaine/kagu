@@ -42,7 +42,7 @@ func verifyAuditChain(args []string, out io.Writer, text lang.Catalog, euid int)
 	}
 	defer stateDir.Close()
 	ctx := context.Background()
-	db, err := store.Open(ctx, stateDir)
+	db, err := store.OpenReadOnly(stateDir)
 	if err != nil {
 		return err
 	}
