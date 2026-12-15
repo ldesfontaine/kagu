@@ -9,6 +9,13 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/registry"
 )
 
+// IsWatched : l'opérateur suit les mises à jour de l'unité. Hors « watch »
+// (hold, ignore), l'unité n'a ni offre de version ni montée de modèle : c'est
+// la seule règle, celle d'OfferedVersion et de la mise à jour d'un modèle.
+func (u Unit) IsWatched() bool {
+	return u.UpdatePolicy == container.PolicyWatch
+}
+
 // OfferedVersion rend le tag plus récent que le dernier constat de l'agent
 // propose à cette unité, et l'empreinte que le registre lui donnait (vide si
 // l'agent ne l'a pas lue), ou false s'il n'en propose pas. Le constat est celui
@@ -26,7 +33,7 @@ func (d *Directory) OfferedVersion(ctx context.Context, unitID string) (version,
 	if unit.Kind != UnitContainer {
 		return "", "", false, ErrUnitNotContainer
 	}
-	if unit.UpdatePolicy != container.PolicyWatch {
+	if !unit.IsWatched() {
 		return "", "", false, nil
 	}
 	owner, err := d.store.GetDeclaredService(ctx, unit.ServiceID)
