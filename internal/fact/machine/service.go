@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/deletion"
 	"github.com/ldesfontaine/kagu/internal/kit/hostinfo"
 	"github.com/ldesfontaine/kagu/internal/kit/ident"
@@ -22,7 +23,6 @@ import (
 
 const (
 	TokenLifetime = time.Hour
-	maxClockSkew  = 5 * time.Minute
 	// Une machine est perdue passé ce délai depuis son dernier signal :
 	// quatre signaux manqués, pas un hoquet de réseau. Observed en tire
 	// aussi l'état « inconnu » de ses services.
@@ -493,7 +493,7 @@ type Proof struct {
 func (s *Service) Authenticate(ctx context.Context, proof Proof) (Machine, error) {
 	now := s.now()
 	skew := now.Sub(time.Unix(proof.Timestamp, 0))
-	if skew > maxClockSkew || skew < -maxClockSkew {
+	if skew > clocksync.AgentClockTolerance || skew < -clocksync.AgentClockTolerance {
 		return Machine{}, ErrClockSkew
 	}
 	payload, err := SignedPayload(proof.Nonce, proof.MachineID, proof.Timestamp)

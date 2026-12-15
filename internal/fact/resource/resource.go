@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 
 	"github.com/ldesfontaine/kagu/internal/kit/sampler"
@@ -19,8 +20,6 @@ const (
 	StaleAfter = 90 * time.Second
 	// Ce qu'un signal peut porter : un lot de rattrapage borné.
 	MaxReadingsPerSignal = 120
-	// Un échantillon daté d'après cette avance est refusé : horloge fausse.
-	maxFutureSkew = 5 * time.Minute
 	// Plus de volumes qu'une machine n'en a : un agent qui déraille.
 	MaxDisksPerReading  = 32
 	maxMountPointLength = 255
@@ -121,7 +120,7 @@ func WindowByName(name string) (Window, bool) {
 // validate refuse ce qu'un agent ne peut pas avoir mesuré : un pourcentage
 // hors de 0 à 100, un nombre négatif, un NaN, une date absurde.
 func validate(reading sampler.Reading, now time.Time) error {
-	if reading.SampledAt.IsZero() || reading.SampledAt.After(now.Add(maxFutureSkew)) || reading.SampledAt.Before(now.Add(-RawRetention)) {
+	if reading.SampledAt.IsZero() || reading.SampledAt.After(now.Add(clocksync.AgentClockTolerance)) || reading.SampledAt.Before(now.Add(-RawRetention)) {
 		return ErrReadingInvalid
 	}
 	if !isFinite(reading.CPUPercent) || reading.CPUPercent < 0 || reading.CPUPercent > 100 || !isFinite(reading.Load1) || reading.Load1 < 0 {

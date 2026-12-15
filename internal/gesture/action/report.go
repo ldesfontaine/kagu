@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
@@ -228,7 +229,7 @@ func readCaptures(reported []agentwire.LogCapture, now time.Time) ([]agentwire.L
 // derrière la rétention, où la purge l'effacerait aussitôt.
 func isCaptureTimeSane(capturedAt int64, now time.Time) bool {
 	at := time.Unix(capturedAt, 0)
-	return !at.After(now.Add(agentwire.MaxCaptureFutureSkew)) && !at.Before(now.Add(-agentwire.LogCaptureRetention))
+	return !at.After(now.Add(clocksync.AgentClockTolerance)) && !at.Before(now.Add(-agentwire.LogCaptureRetention))
 }
 
 // excerptOf rend ce que l'alerte d'un retour arrière garde des captures : les

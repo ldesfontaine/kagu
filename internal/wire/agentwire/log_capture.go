@@ -64,8 +64,6 @@ const (
 	MaxCapturesPerUnit    = 5
 	MaxCapturesPerService = 16 * MaxCapturesPerUnit
 	LogCaptureRetention   = 30 * 24 * time.Hour
-	// Combien une capture peut être datée après l'heure du serveur.
-	MaxCaptureFutureSkew = 5 * time.Minute
 )
 
 // IsCaptureReason dit si reason est l'une des raisons ci-dessus.

@@ -3,14 +3,16 @@ package machine
 import (
 	"sync"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 )
 
 // Protocole 2 : l'agent tire son aléa et signe (aléa, machine, horodatage) ;
 // le serveur n'émet plus de défi. L'horodatage borne le rejeu à
-// maxClockSkew de part et d'autre ; dans cette fenêtre, le serveur retient
-// chaque couple (machine, aléa) déjà servi, le temps que l'horodatage
-// signé avec lui sorte de la tolérance (nonceMemory). Un couple n'y entre
-// qu'après une signature vérifiée : l'ensemble ne grossit que par les
+// clocksync.AgentClockTolerance de part et d'autre ; dans cette fenêtre, le
+// serveur retient chaque couple (machine, aléa) déjà servi, le temps que
+// l'horodatage signé avec lui sorte de la tolérance (nonceMemory). Un couple
+// n'y entre // qu'après une signature vérifiée : l'ensemble ne grossit que par les
 // connexions légitimes, un anonyme n'y met rien.
 //
 // L'ensemble vit en mémoire : un redémarrage du serveur l'oublie, et une
@@ -19,7 +21,7 @@ import (
 // flux : les ordres restent signés par le serveur, et rien ne se signe au
 // nom de l'agent.
 const (
-	nonceMemory        = 2 * maxClockSkew
+	nonceMemory        = 2 * clocksync.AgentClockTolerance
 	nonceSweepInterval = 30 * time.Second
 )
 
