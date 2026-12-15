@@ -37,6 +37,8 @@ var (
 	ErrNoteInvalid        = refusal.Invalid("exposure.note_invalid", "exposure: note invalid")
 	ErrFingerprintInvalid = refusal.Invalid("exposure.fingerprint_invalid", "exposure: fingerprint invalid")
 	ErrLabelInvalid       = refusal.Invalid("exposure.label_invalid", "exposure: label invalid")
+	// ErrNotReported : l'élément nommé n'est pas dans le relevé du jour.
+	ErrNotReported = refusal.Invalid("exposure.not_reported", "exposure: not in today's report")
 	// ErrNotMarked : le port n'était pas attendu, la clé n'était pas reconnue.
 	ErrNotMarked = errors.New("exposure: not marked")
 )
@@ -208,11 +210,14 @@ type Accepted struct {
 	Keys  int
 }
 
-// AcceptAll marque attendu chaque port non expliqué de la machine et reconnaît
-// chacune de ses clés non reconnues, une ligne d'audit par élément. La note
-// vaut pour les ports, et nomme les clés ; sans note, une clé porte le nom de
-// la machine.
-func (s *Service) AcceptAll(ctx context.Context, machineID, note string) (Accepted, error) {
+// AcceptAll marque attendu les ports et reconnaît les clés que l'écran a
+// montrés (R-E2-4), une ligne d'audit par élément. Le serveur ne marque que ce
+// que la liste nomme et que le relevé du jour porte encore : un port ou une
+// clé apparu entre l'affichage et le clic reste signalé. Un élément nommé
+// absent du relevé est refusé (ErrNotReported). La note vaut pour les ports et
+// nomme les clés ; sans note, une clé porte le nom de la machine. Tout est jugé
+// avant la première écriture.
+func (s *Service) AcceptAll(ctx context.Context, machineID, note string, portNames, fingerprints []string) (Accepted, error) {
 	snapshot, err := s.keys.Machine(ctx, machineID)
 	if err != nil {
 		return Accepted{}, err
@@ -229,20 +234,99 @@ func (s *Service) AcceptAll(ctx context.Context, machineID, note string) (Accept
 	if label == "" {
 		label = snapshot.MachineName
 	}
+	listedPorts, err := parsePortNames(portNames)
+	if err != nil {
+		return Accepted{}, err
+	}
+	if err := judgeAcceptAll(note, label, listedPorts, fingerprints); err != nil {
+		return Accepted{}, err
+	}
+	if err := checkReported(listedPorts, fingerprints, ports, snapshot); err != nil {
+		return Accepted{}, err
+	}
 	var accepted Accepted
-	for _, port := range unexplainedPorts(ports, 0) {
+	for _, port := range listedPorts {
+		if !stillUnexplained(ports, port) {
+			continue
+		}
 		if err := s.markPort(ctx, snapshot, port.port, port.protocol, note); err != nil {
 			return accepted, err
 		}
 		accepted.Ports++
 	}
 	for _, fingerprint := range unknownKeys(snapshot, known) {
+		if !slices.Contains(fingerprints, fingerprint) {
+			continue
+		}
 		if err := s.recognise(ctx, fingerprint, label); err != nil {
 			return accepted, err
 		}
 		accepted.Keys++
 	}
 	return accepted, s.Review(ctx, machineID)
+}
+
+// judgeAcceptAll refuse, avant toute écriture, ce que markPort et recognise
+// refuseraient en route : la note des ports (200), le nom des clés (80) et la
+// forme des empreintes.
+func judgeAcceptAll(note, label string, listedPorts []portID, fingerprints []string) error {
+	if len(listedPorts) > 0 && strings.TrimSpace(note) != "" && shape.Label(strings.TrimSpace(note), MaxNoteLength) != nil {
+		return ErrNoteInvalid
+	}
+	if len(fingerprints) == 0 {
+		return nil
+	}
+	if shape.Label(label, MaxLabelLength) != nil {
+		return ErrLabelInvalid
+	}
+	for _, fingerprint := range fingerprints {
+		if !sshkeys.IsFingerprint(fingerprint) {
+			return ErrFingerprintInvalid
+		}
+	}
+	return nil
+}
+
+// checkReported refuse un port ou une clé nommé que le relevé du jour ne porte
+// pas.
+func checkReported(listedPorts []portID, fingerprints []string, ports []Port, snapshot sshkeys.Snapshot) error {
+	for _, listed := range listedPorts {
+		if !slices.ContainsFunc(ports, func(port Port) bool { return port.Port == listed.port && port.Over() == listed.protocol }) {
+			return ErrNotReported
+		}
+	}
+	for _, fingerprint := range fingerprints {
+		if !carries(snapshot, fingerprint) {
+			return ErrNotReported
+		}
+	}
+	return nil
+}
+
+// stillUnexplained dit si le relevé du jour porte ce port sans rien qui
+// l'explique.
+func stillUnexplained(ports []Port, id portID) bool {
+	return slices.ContainsFunc(ports, func(port Port) bool {
+		return port.Port == id.port && port.Over() == id.protocol && port.Explanation.Kind == Unexplained
+	})
+}
+
+// parsePortNames lit des « 9100/tcp » ; ErrPortInvalid pour toute autre forme.
+func parsePortNames(names []string) ([]portID, error) {
+	var parsed []portID
+	for _, name := range names {
+		numberText, protocolText, found := strings.Cut(name, "/")
+		number, err := strconv.Atoi(numberText)
+		protocol := hostconn.Protocol(protocolText)
+		if !found || err != nil || number < 1 || number > 65535 || !slices.Contains(hostconn.Protocols(), protocol) {
+			return nil, ErrPortInvalid
+		}
+		id := portID{port: number, protocol: protocol}
+		if !slices.Contains(parsed, id) {
+			parsed = append(parsed, id)
+		}
+	}
+	return parsed, nil
 }
 
 // Review juge ce que la machine montre aujourd'hui et ouvre ou ferme ses deux

@@ -85,8 +85,8 @@ func TestUnexplainedPorts_NeedTheirSightingsAndCountEachPortOnce(t *testing.T) {
 	if got := unexplainedPorts(ports, MinSightings); len(got) != 1 || got[0].port != 9100 {
 		t.Errorf("deux relevés : %+v", got)
 	}
-	if got := unexplainedPorts(ports, 0); len(got) != 2 {
-		t.Errorf("sans seuil : %+v", got)
+	if got := unexplainedPorts(ports, 1); len(got) != 2 {
+		t.Errorf("un relevé : %+v", got)
 	}
 }
 
