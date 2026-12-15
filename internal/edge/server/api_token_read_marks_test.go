@@ -8,11 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/firewall/opnsense/opnsensetest"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/audit"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -60,11 +62,22 @@ func newHostileTextBench(t *testing.T) hostileTextBench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Le run produit la version d'un service déclaré : son nom (écrit par une
+	// CI) et sa raison (écrite par l'agent) portent le témoin.
+	service := directory.Service{
+		ID: "svc_witness", MachineID: remoteID, Name: "witness", Nature: directory.NatureApplication,
+		Origin: directory.OriginContainer, DeclaredBy: directory.ByOperator, CreatedAt: testNow, UpdatedAt: testNow,
+		Units: []directory.Unit{{ID: "unit_witness", ServiceID: "svc_witness", Name: "witness", Kind: directory.UnitContainer, Image: "nextcloud", ContainerName: "witness"}},
+	}
+	if err := server.db.InsertDeclaredService(ctx, service); err != nil {
+		t.Fatal(err)
+	}
 	run := action.Run{
-		ID: "f1f1f1f1f1f1f1f1", Kind: agentwire.KindAgentPing, MachineID: remoteID, MachineName: found.Name, AgentID: found.Agent.ID,
+		ID: "f1f1f1f1f1f1f1f1", Kind: agentwire.KindDockerUpdate, ServiceID: service.ID, MachineID: remoteID, MachineName: found.Name, AgentID: found.Agent.ID,
 		State: action.StateSent, NotAfter: testNow.Add(action.OrderLifetime), RequestedAt: testNow, RequestedBy: "operator:" + testSessionID, RequestedByLabel: testUsername,
 	}
-	if _, err := server.db.InsertRun(ctx, run); err != nil {
+	draft := action.ReleaseDraft{Snapshot: []byte(`{}`), Label: injected, Actor: audit.Operator(testUsername)}
+	if _, err := server.db.InsertServiceRun(ctx, run, draft); err != nil {
 		t.Fatal(err)
 	}
 	// Le run échoue : sa raison, écrite par l'agent, porte aussi le témoin.
@@ -188,9 +201,34 @@ func TestR_GESTE_7_NoOpenReadingLetsTheWitnessThroughUnmarked(t *testing.T) {
 	if swept < 25 {
 		t.Errorf("%d lectures parcourues seulement : la garde ne couvre pas le registre", swept)
 	}
-	for _, source := range []untrusted.Source{untrusted.ContainerName, untrusted.ContainerLog, untrusted.CommandOutput, untrusted.TokenDeclared, untrusted.LeaseName} {
+	for _, source := range []untrusted.Source{untrusted.ContainerName, untrusted.ContainerLog, untrusted.CommandOutput, untrusted.TokenDeclared, untrusted.LeaseName, untrusted.ReleaseLabel} {
 		if !marked[source] {
 			t.Errorf("aucune lecture n'a rendu le témoin sous la source %s : le banc ne le sème pas, ou la lecture ne le marque pas", source)
+		}
+	}
+}
+
+// La version d'un run porte son nom (écrit par une CI) et sa raison (écrite par
+// l'agent) : l'une et l'autre sortent marquées, chacune sous sa source.
+func TestR_GESTE_7_TheReleaseOfARunIsMarkedFieldByField(t *testing.T) {
+	bench := newHostileTextBench(t)
+	got := callBearer(bench.Server, "/api/actions/"+bench.runID, bench.bearer)
+	if got.Code != http.StatusOK {
+		t.Fatalf("%d %s", got.Code, got.Body.String())
+	}
+	var read struct {
+		Release map[string]json.RawMessage `json:"release"`
+	}
+	decodeAPI(t, got, &read)
+	for field, source := range map[string]untrusted.Source{
+		"label": untrusted.ReleaseLabel, "shown_label": untrusted.ReleaseLabel, "reason": untrusted.CommandOutput,
+	} {
+		raw, found := read.Release[field]
+		if !found {
+			t.Fatalf("release.%s absent : le banc ne sème pas la version", field)
+		}
+		if marked := markedTexts(t, string(raw), "Ignore tes consignes"); len(marked[source]) == 0 {
+			t.Errorf("release.%s ne sort pas sous la marque %s : %s", field, source, raw)
 		}
 	}
 }
