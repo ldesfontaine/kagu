@@ -277,14 +277,10 @@ func (b reachBench) holdWaits(bearer string, n int) <-chan int {
 	return codes
 }
 
-// runWaitsFull : le jeton ne peut plus prendre de place. Le test rend la
-// place qu'il vient de prendre.
+// runWaitsFull : le jeton tient toutes ses places. Lecture seule : prendre puis
+// rendre une place ferait échouer le Take d'une des attentes qu'on attend.
 func (b reachBench) runWaitsFull(token apitoken.Token) bool {
-	if b.runWaitSlots.Take(token.ID) {
-		b.runWaitSlots.Release(token.ID)
-		return false
-	}
-	return true
+	return b.runWaitSlots.Held(token.ID) >= DefaultRunWaitsPerToken
 }
 
 // finishRunA termine le run : les attentes répondent.

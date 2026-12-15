@@ -389,8 +389,8 @@ func (s *Server) getActionRun(w http.ResponseWriter, r *http.Request) {
 	}
 	waited := wait > 0 && !run.State.IsFinished()
 	if waited {
-		if release, held := s.takeRunWait(r.Context()); held {
-			defer release()
+		if giveBackWait, held := s.takeRunWait(r.Context()); held {
+			defer giveBackWait()
 			run = s.waitForRun(r.Context(), run, wait)
 		} else {
 			waited = false
