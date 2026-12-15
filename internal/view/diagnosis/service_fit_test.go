@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
 func bulkyRun(id string, lines int) Run {
 	run := Run{ID: id, State: "failed", Output: Output{State: StateObserved}}
 	for index := range lines {
-		run.Output.Lines = append(run.Output.Lines, OutputLine{Text: fmt.Sprintf("%s %03d %s", id, index, strings.Repeat("z", 200))})
+		run.Output.Lines = append(run.Output.Lines, OutputLine{Text: untrusted.Text{Text: fmt.Sprintf("%s %03d %s", id, index, strings.Repeat("z", 200))}})
 	}
 	return run
 }
@@ -29,7 +31,7 @@ func bulkyDocument() ServiceDocument {
 	}
 	for index := range 3 {
 		document.Logs.Captures = append(document.Logs.Captures, Capture{
-			Unit: "app", CapturedAt: time.Unix(int64(1000-index), 0), Lines: []string{fmt.Sprintf("capture %d", index), strings.Repeat("y", 8000)},
+			Unit: untrusted.Text{Text: "app"}, CapturedAt: time.Unix(int64(1000-index), 0), Lines: []untrusted.Text{{Text: fmt.Sprintf("capture %d", index)}, {Text: strings.Repeat("y", 8000)}},
 		})
 	}
 	return document
@@ -53,11 +55,11 @@ func TestServiceFit_CutsInTheOrderOfTheRuleAndKeepsTheLastFailure(t *testing.T) 
 	if !slices.Equal(fitted.Truncated, want) {
 		t.Errorf("truncated %v, attendu %v", fitted.Truncated, want)
 	}
-	if len(fitted.Logs.Captures) != 1 || fitted.Logs.Captures[0].Lines[0] != "capture 0" {
+	if len(fitted.Logs.Captures) != 1 || fitted.Logs.Captures[0].Lines[0].Text != "capture 0" {
 		t.Errorf("l'extrait le plus récent reste : %+v", fitted.Logs.Captures)
 	}
 	lines := fitted.Gesture.Failure.Output.Lines
-	if len(lines) == 0 || !strings.HasPrefix(lines[len(lines)-1].Text, "failure 299") {
+	if len(lines) == 0 || !strings.HasPrefix(lines[len(lines)-1].Text.Text, "failure 299") {
 		t.Errorf("la fin de la sortie du dernier échec reste : %d lignes", len(lines))
 	}
 	if len(document.Gesture.Failure.Output.Lines) != 300 || len(document.Logs.Captures) != 3 {

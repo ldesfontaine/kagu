@@ -29,7 +29,7 @@ export function FailureExits({ run }: { run: FailedRun }) {
         <span>{reasonText(t, run.reason)}</span>
         {run.output.length > 0 && <PlainText className="deploy-output secondary" source={t("diagnosis.source_command_output")} text={run.output.map((line) => line.line).join("\n")} />}
         {latestCapturePerUnit(run.captures).map((capture) => (
-          <CapturedLines key={capture.unit} capture={capture} />
+          <CapturedLines key={capture.unit.text} capture={capture} />
         ))}
       </span>
     </Fold>

@@ -4634,13 +4634,15 @@ jamais l'agent** : tout vient de la base (G1 R-G1-1).
 | Le disque | La dernière lecture, par montage (utilisé, libre, pourcentage). Un montage au-delà de 95 % est `full`, passe en tête et allume `disk.full` | `view/diagnosis/disk.go` |
 | Les droits | Les droits que l'agent a rapportés, leur échéance, le jeu, et ceux qui ne s'exercent pas avec la raison de l'agent. Le dossier nomme ce qui manque ; la ligne de commande qui le pose n'y est pas (R-G1-8) | `view/diagnosis/rights.go` |
 | Les ordres | Les dix derniers, du plus récent, avec leur sortie (déjà filtrée des caractères de contrôle à la réception, R-G1-4) ; `truncated` dit `orders` quand il y en a d'autres. Le geste en cours est le premier ordre non fini | `view/diagnosis/orders.go` |
-| Le texte de la machine | Nom d'hôte, système, version de l'agent (source `host_name`) et sortie d'un ordre (`command_output`) : champs de tiers. Un jeton les reçoit marqués (`untrusted`) ; la personne les lit tels quels | `machine.diagnosis.read` du registre |
+| Le texte de tiers | Nom d'hôte, système, version de l'agent et point de montage (source `host_name`), sortie et raison d'un ordre (`command_output`) : champs de tiers. Le **document** les porte sous `{"untrusted": true, "source", "why", "text"}`, la même forme à la session et au jeton ; `why` est la phrase fixe de la source (`untrusted.why.*`), jamais composée avec le texte (R-G1-4). Le serveur marque en construisant le document (`marked`, `markedIfAny`) ; l'encodeur des jetons, qui marque les chemins du registre, ne marque pas deux fois un texte déjà marqué | `view/diagnosis/diagnosis.go`, `machine.diagnosis.read` du registre, `TestR_G1_4` |
+| La trace des lectures | Une lecture servie à un jeton compte dans le compteur horaire de A4 (`api_token.read`) ; une ligne par jeton, route (`machine.diagnosis.read`) et machine, avec le nombre de lectures (R-G1-10). Une lecture de la session, un 404 ou un 403 ne comptent pas | `TestR_G1_10`, `apitoken.FlushReads` |
 | « À traiter » | Chaque ligne `machine_offline` porte `diagnosis`, l'adresse du dossier ; les autres genres n'en ont pas encore | `attention.Line.Diagnosis` |
 
 Le coût : le dossier relit tout à chaque appel (relevés, alertes, écarts,
 ordres), une lecture de plus par machine ; il montre ce que la base garde, donc
-une machine muette y garde ses derniers relevés, datés. Ce qui n'y est pas
-encore : la ligne d'audit par jeton (R-G1-10), qui vient avec A4.
+une machine muette y garde ses derniers relevés, datés. Chaque texte de tiers
+porte sa phrase `why` (une centaine d'octets), et le document pèse d'autant
+plus : la session le reçoit marqué aussi, pour que l'écran dise la source.
 
 ### Le dossier d'un service
 
@@ -4653,15 +4655,16 @@ aux jetons en lecture (`service.diagnosis.read`), rien d'écrit, jamais l'agent.
 | Les sections | `subject`, `online` (celui de sa machine), `state`, `gesture`, `orders`, `version`, `health`, `logs`, `variables_missing`, `alerts`, `gaps`, `truncated`. `address`, `backup`, `links` et `disk` valent `not_observed` : leur fiche n'est pas livrée | `view/diagnosis/service.go` |
 | L'état | Lu dans `directory.ServiceState` (via `ShownStates`), recopié ; `busy` dit qu'un geste tient le verrou (alors la valeur est `in_progress`). Aucun calcul propre au dossier | `serviceStateOf` |
 | Le geste | Le dernier ordre du service avec ses étapes cochées (`gesture_steps`) et sa sortie ; `failure` est le dernier ordre en échec, même s'il est plus ancien. `orders` garde les neuf d'avant | `serviceGestureOf` |
-| Les extraits | `logs` : les captures prises à l'échec (`service_log_captures`), du plus récent au plus ancien ; `not_captured` quand aucun échec n'en a laissé ; `withheld` pour un jeton sans la case `logs.read` (R-G1-7) | `logsOf`, `getServiceDiagnosis` |
+| Les extraits | `logs` : les captures prises à l'échec (`service_log_captures`), du plus récent au plus ancien, chaque ligne sous la source `container_log` et chaque unité sous `container_name` ; l'étiquette de version est `release_label` et le détail d'une étape `command_output` ; `not_captured` quand aucun échec n'en a laissé ; `withheld` pour un jeton sans la case `logs.read` (R-G1-7) | `logsOf`, `getServiceDiagnosis` |
 | La coupe à 32 Kio | Au-delà de 32 Kio (`MaxServiceBytes`), partent dans l'ordre : les ordres anciens, les extraits plus anciens que le dernier, la santé des unités, les alertes ouvertes ; en dernier recours la tête de la sortie du dernier geste. Le dernier échec et son extrait restent. `truncated` nomme ce qui manque (`orders`, `logs`, `health`, `alerts`, `gesture`) (R-G1-5) | `service_fit.go` |
 | « À traiter » | Les lignes `deploy_failed`, `rolled_back`, `awaiting_decision` et `stopped_by_error` portent `diagnosis`, l'adresse de ce dossier | `attention.troubledServices` |
 
 Le coût : la coupe se mesure sur le document écrit en JSON, donc chaque
 lecture le sérialise une fois de plus (jusqu'à cinq fois quand tout part) ; un
-extrait masqué de 8 Kio compte pour sa taille échappée. Un jeton avec la case
-`logs.read` reçoit les extraits même sans la marque non fiable (T11-02) : la
-case est le consentement.
+extrait masqué de 8 Kio compte pour sa taille échappée, et la phrase `why` de
+chaque ligne marquée s'y ajoute : la coupe tombe plus tôt qu'avant la marque.
+Un jeton avec la case `logs.read` reçoit les extraits, marqués comme le reste :
+la case est le consentement, pas une dispense de marque.
 
 ### Ce que l'écran en montre
 
