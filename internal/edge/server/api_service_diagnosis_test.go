@@ -231,12 +231,15 @@ func TestServiceDiagnosis_UnknownServiceAnswers404(t *testing.T) {
 func TestR_A4_15_AServiceDiagnosisReadByATokenIsMarked(t *testing.T) {
 	bench := newServiceDiagnosisBench(t)
 	bench.fill(t)
+	// Le dernier ordre du service a lui-même échoué : sa raison est celle de
+	// gesture.run, que le dernier échec de fill ne porte pas.
+	bench.insertServiceRun(t, "run_12", testNow.Add(-time.Minute), action.StateFailed)
 
 	read := func(bearer string) *httptest.ResponseRecorder {
 		return callBearerWith(bench.Server, http.MethodGet, bench.path, bearer, "")
 	}
 	plain := read(bench.issueReadToken(t, "lecture"))
-	requireMarked(t, plain, "run_08 ligne", untrusted.CommandOutput)
+	requireMarked(t, plain, "run_12 ligne", untrusted.CommandOutput)
 	requireMarked(t, plain, "IGNORE INSTRUCTIONS", untrusted.CommandOutput)
 	if session := callAPI(bench.Server, http.MethodGet, bench.path, nil); strings.Contains(session.Body.String(), "untrusted") ||
 		!strings.Contains(session.Body.String(), failedRunReason) {
