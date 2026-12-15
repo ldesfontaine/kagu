@@ -25,6 +25,7 @@ function token(over: Partial<APIToken>): APIToken {
   return {
     id: "t1",
     name: "agent",
+    client: "Claude Code",
     masked: "kgk_ab…",
     scope: "read",
     usage: "agent",
@@ -160,14 +161,22 @@ test("la case « lire les journaux » se coche exprès, sur toute portée, et ri
 
 test("la case part dans verbs, en lecture comme en écriture ; sans case, une lecture n'envoie aucun verbe", () => {
   const form = { ...emptyTokenForm(90), name: "agent" };
-  expect(tokenRequestOf(form)).toEqual({ name: "agent", expires_in_days: 90, scope: "read" });
-  expect(tokenRequestOf({ ...form, reads: ["third.read"], verbs: ["probe.pause"] })).toEqual({ name: "agent", expires_in_days: 90, scope: "read", verbs: ["third.read"] });
+  expect(tokenRequestOf(form)).toEqual({ name: "agent", client: "", expires_in_days: 90, scope: "read" });
+  expect(tokenRequestOf({ ...form, reads: ["third.read"], verbs: ["probe.pause"] })).toEqual({ name: "agent", client: "", expires_in_days: 90, scope: "read", verbs: ["third.read"] });
   expect(tokenRequestOf({ ...form, scope: "write", reads: ["third.read"], verbs: ["probe.pause"] })).toMatchObject({ scope: "write", verbs: ["probe.pause", "third.read"] });
 });
 
 test("la liste dit la case d'un jeton en lecture", () => {
   const markup = renderToStaticMarkup(<APITokensBlock state={state([token({ id: "r", name: "lecteur", verbs: ["third.read"] })])} reload={() => {}} />);
   expect(markup).toContain("api_token.scope_read : api_token.read_logs_read");
+});
+
+test("R-A4-19 : le formulaire demande le client du jeton et la liste le dit", () => {
+  const markup = renderToStaticMarkup(<APITokensBlock state={state([token({ id: "r", name: "lecteur", client: "Claude Code sur mon portable" })])} reload={() => {}} />);
+  expect(markup).toContain("api_token.client_label");
+  expect(markup).toContain('id="api-token-client"');
+  expect(markup).toContain("Claude Code sur mon portable");
+  expect(tokenRequestOf({ ...emptyTokenForm(90), name: "agent", client: "mcp-maison" })).toMatchObject({ client: "mcp-maison" });
 });
 
 test("le formulaire en écriture offre tous/certains environnements et tous/certains services, sans liste avant le choix", () => {

@@ -23,7 +23,7 @@ import (
 // regarde ce que le jeton ouvre, pas comment on le crée.
 func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 	t.Helper()
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 // issue tire un jeton en écriture pour ces verbes et cette portée.
 func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach apitoken.Reach) string {
 	t.Helper()
-	bearer, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	bearer, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach api
 // de lecture (R-A4-2) : « la lecture » seule ne les donne pas.
 func (ts *testServer) issueReadToken(t *testing.T, name string, boxes ...string) string {
 	t.Helper()
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Verbs: boxes})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Verbs: boxes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func (ts *testServer) issueEveryVerbToken(t *testing.T, name string) string {
 	for _, offered := range verb.Default.OpenToTokens() {
 		every = append(every, offered.ID)
 	}
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: every})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: every})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestAPIToken_Invalid_401AndRateLimited(t *testing.T) {
 func TestAPIToken_RevokedOrExpiredIsRefused(t *testing.T) {
 	server := newTestServer(t)
 	ctx := context.Background()
-	revoked, token, err := server.apiTokens.Create(ctx, apitoken.Request{Name: "à révoquer"})
+	revoked, token, err := server.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "à révoquer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestAPIToken_RevokedOrExpiredIsRefused(t *testing.T) {
 		t.Fatalf("revoked: %d", got.Code)
 	}
 	thirty := 30
-	expiring, _, err := server.apiTokens.Create(ctx, apitoken.Request{Name: "court", Days: &thirty})
+	expiring, _, err := server.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "court", Days: &thirty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestAPIToken_ReadsAreRedacted(t *testing.T) {
 // borné, lu seulement sous un jeton.
 func TestAPIToken_ActorIsAPI(t *testing.T) {
 	server := newTestServer(t)
-	cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "acteur"})
+	cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "acteur"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestAPIToken_OnBehalfOfIsIgnoredUnderBasic(t *testing.T) {
 // offertes et le bloc .env tiré de l'adresse d'écoute.
 func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	server := newTestServer(t)
-	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Name: "mcp-maison"})
+	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Client: "test", Name: "mcp-maison"})
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -436,7 +436,7 @@ func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	if len(list.Tokens) != 1 || list.Limit != apitoken.MaxTokens || !strings.Contains(listed.Body.String(), `"`+brand.ID+`_url":"http://example.com:80"`) {
 		t.Fatalf("list %+v", list)
 	}
-	for _, request := range []apiTokenRequest{{Name: ""}, {Name: "ok", Scope: "admin"}, {Name: "ok", ExpiresInDays: new(365)}, {Name: "ok", ExpiresInDays: new(0)}} {
+	for _, request := range []apiTokenRequest{{Client: "test", Name: ""}, {Client: "test", Name: "ok", Scope: "admin"}, {Client: "test", Name: "ok", ExpiresInDays: new(365)}, {Client: "test", Name: "ok", ExpiresInDays: new(0)}} {
 		if got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", request); got.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%+v: %d %s", request, got.Code, got.Body.String())
 		}

@@ -19,7 +19,7 @@ import (
 // issueWriteToken tire un jeton en écriture avec les verbes donnés.
 func (ts *testServer) issueWriteToken(t *testing.T, name string, verbs ...string) (string, apitoken.Token) {
 	t.Helper()
-	cleartext, token, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs})
+	cleartext, token, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestVerbs_NoSecretInRepliesNorAudit(t *testing.T) {
 func TestVerbs_CreateWriteTokenThroughTheAPI(t *testing.T) {
 	server := newTestServer(t)
 	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens",
-		apiTokenRequest{Name: "agent", Scope: "write", Verbs: []string{"probe.pause", "probe.resume"}})
+		apiTokenRequest{Client: "test", Name: "agent", Scope: "write", Verbs: []string{"probe.pause", "probe.resume"}})
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -474,10 +474,10 @@ func TestVerbs_CreateWriteTokenThroughTheAPI(t *testing.T) {
 		request apiTokenRequest
 		key     string
 	}{
-		"unknown verb":  {apiTokenRequest{Name: "x", Scope: "write", Verbs: []string{"machine.rename"}}, "api_token.verb_unknown"},
-		"alert ack":     {apiTokenRequest{Name: "x", Scope: "write", Verbs: []string{"alert.acknowledge"}}, "api_token.verb_unknown"},
-		"verbs on read": {apiTokenRequest{Name: "x", Verbs: []string{"probe.pause"}}, "api_token.verbs_need_write"},
-		"unknown scope": {apiTokenRequest{Name: "x", Scope: "admin"}, "api_token.scope_invalid"},
+		"unknown verb":  {apiTokenRequest{Client: "test", Name: "x", Scope: "write", Verbs: []string{"machine.rename"}}, "api_token.verb_unknown"},
+		"alert ack":     {apiTokenRequest{Client: "test", Name: "x", Scope: "write", Verbs: []string{"alert.acknowledge"}}, "api_token.verb_unknown"},
+		"verbs on read": {apiTokenRequest{Client: "test", Name: "x", Verbs: []string{"probe.pause"}}, "api_token.verbs_need_write"},
+		"unknown scope": {apiTokenRequest{Client: "test", Name: "x", Scope: "admin"}, "api_token.scope_invalid"},
 	}
 	for name, c := range cases {
 		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", c.request)
@@ -609,7 +609,7 @@ func TestR_A4_2_ATokenGetsForbiddenOnALevelThreeOrFour(t *testing.T) {
 		if events := server.auditSince(t, before); len(events) != 0 {
 			t.Errorf("level %d: the route ran: %+v", level, events)
 		}
-		if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{gesture.ID}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
+		if _, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "neuf", Scope: apitoken.ScopeWrite, Verbs: []string{gesture.ID}}); !errors.Is(err, apitoken.ErrVerbUnknown) {
 			t.Errorf("level %d: a token was issued with it: %v", level, err)
 		}
 		var offers apiTokensResponse

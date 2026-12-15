@@ -68,6 +68,10 @@ type Verb struct {
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
 	Into Target
+	// Egress dit que le verbe fait partir du serveur une requête vers une
+	// destination que le jeton ne choisit pas : un dépôt déjà déclaré
+	// (R-A4-20).
+	Egress bool
 }
 
 // Field est un champ du corps d'un verbe avec son libellé, une clé de

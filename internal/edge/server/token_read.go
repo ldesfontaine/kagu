@@ -107,6 +107,10 @@ func (s *Server) sendEncoded(w http.ResponseWriter, r *http.Request, token apito
 		s.apiRefuse(w, http.StatusForbidden, codeAPITokenOutOfScope)
 	default:
 		s.flushHeld(w, status, held, encoded)
+		// Le compte se fait quand la lecture est servie (R-A4-18), pas à l'admission.
+		if reading.Counted {
+			s.apiTokens.NoteRead(token, reading.ID, printable(r.PathValue("id"), maxAuditedObjectRunes))
+		}
 	}
 }
 

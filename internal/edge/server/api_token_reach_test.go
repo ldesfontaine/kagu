@@ -108,7 +108,7 @@ func reachBaseDomain(machineID string) string {
 // issueReachToken tire un jeton en écriture avec ces verbes et cette portée.
 func (b reachBench) issueReachToken(t *testing.T, name string, verbs []string, reach apitoken.Reach) (string, apitoken.Token) {
 	t.Helper()
-	cleartext, token, err := b.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	cleartext, token, err := b.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestReach_ATokenCannotChangeAReach(t *testing.T) {
 		}
 	}
 	// Ni créer un jeton plus large : la route de création leur est fermée.
-	created := bench.callPath(http.MethodPost, "/api/settings/api-tokens", `{"name":"large","scope":"write"}`, bearer)
+	created := bench.callPath(http.MethodPost, "/api/settings/api-tokens", `{"client":"test","name":"large","scope":"write"}`, bearer)
 	if created.Code != http.StatusForbidden || errorCode(t, created) != codeAPITokenRouteForbidden {
 		t.Errorf("create by token: %d %s", created.Code, created.Body.String())
 	}
@@ -510,7 +510,7 @@ func TestReach_TheOperatorIsRefusedWhatIsInvalid(t *testing.T) {
 func TestReach_CreationAndListCarryTheReach(t *testing.T) {
 	bench := newReachBench(t)
 	got := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{
-		"name": "limité", "scope": "write", "verbs": []string{"proxmox.vm.start"}, "machines": []string{reachA}, "guests": []int{312, 200},
+		"client": "test", "name": "limité", "scope": "write", "verbs": []string{"proxmox.vm.start"}, "machines": []string{reachA}, "guests": []int{312, 200},
 	})
 	if got.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", got.Code, got.Body.String())
@@ -535,7 +535,7 @@ func TestReach_CreationAndListCarryTheReach(t *testing.T) {
 		t.Fatalf("list lost the reach: %+v", listed.Tokens)
 	}
 	// Une portée sur un jeton en lecture est dite, pas ignorée.
-	refused := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{"name": "lecteur", "machines": []string{reachA}})
+	refused := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{"client": "test", "name": "lecteur", "machines": []string{reachA}})
 	if refused.Code != http.StatusUnprocessableEntity || errorCode(t, refused) != "api_token.reach_needs_write" {
 		t.Fatalf("read token with a reach: %d %s", refused.Code, refused.Body.String())
 	}

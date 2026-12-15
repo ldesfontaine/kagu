@@ -29,7 +29,7 @@ func TestR_A4_2_LogsNeedTheirOwnBox(t *testing.T) {
 	}
 
 	for name, scope := range map[string]apitoken.Scope{"lecture": apitoken.ScopeRead, "écriture": apitoken.ScopeWrite} {
-		cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "journaux-" + name, Scope: scope, Verbs: []string{verb.LogsRead}})
+		cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "journaux-" + name, Scope: scope, Verbs: []string{verb.LogsRead}})
 		if err != nil {
 			t.Fatalf("jeton %s avec la case : %v", name, err)
 		}
@@ -68,11 +68,11 @@ func TestR_A4_2_TheBoxOpensNothingElse(t *testing.T) {
 func TestR_A4_2_BoxesAreJudgedAtCreation(t *testing.T) {
 	server := newTestServer(t)
 	for name, request := range map[string]apitoken.Request{
-		"case inconnue":          {Name: "a", Verbs: []string{"logs.nope"}},
-		"lecture sans case":      {Name: "b", Verbs: []string{"counts.read"}},
-		"verbe sur une lecture":  {Name: "c", Verbs: []string{"probe.pause"}},
-		"verbe et case, lecture": {Name: "d", Verbs: []string{verb.LogsRead, "probe.pause"}},
-		"case d'un verbe fermé":  {Name: "e", Scope: apitoken.ScopeWrite, Verbs: []string{"status.components.reset"}},
+		"case inconnue":          {Client: "test", Name: "a", Verbs: []string{"logs.nope"}},
+		"lecture sans case":      {Client: "test", Name: "b", Verbs: []string{"counts.read"}},
+		"verbe sur une lecture":  {Client: "test", Name: "c", Verbs: []string{"probe.pause"}},
+		"verbe et case, lecture": {Client: "test", Name: "d", Verbs: []string{verb.LogsRead, "probe.pause"}},
+		"case d'un verbe fermé":  {Client: "test", Name: "e", Scope: apitoken.ScopeWrite, Verbs: []string{"status.components.reset"}},
 	} {
 		if _, _, err := server.apiTokens.Create(context.Background(), request); err == nil {
 			t.Errorf("%s : jeton créé", name)

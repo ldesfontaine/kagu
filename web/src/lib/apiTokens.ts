@@ -60,6 +60,7 @@ function keptServices(values: ReachFormValues, services: ReachService[]): string
 // lecture (reads) se cochent sur toute portée.
 interface TokenFormValues extends ReachFormValues {
   name: string;
+  client: string;
   days: number;
   scope: APITokenScope;
   verbs: string[];
@@ -70,7 +71,7 @@ interface TokenFormValues extends ReachFormValues {
 // aucun verbe ni aucune case n'est coché : l'opérateur choisit ce qu'il ouvre. Les verbes
 // portent partout tant que l'opérateur ne limite rien.
 export function emptyTokenForm(defaultDays: number): TokenFormValues {
-  return { name: "", days: defaultDays, scope: "read", verbs: [], reads: [], ...emptyReachForm() };
+  return { name: "", client: "", days: defaultDays, scope: "read", verbs: [], reads: [], ...emptyReachForm() };
 }
 
 // La portée d'un jeton existant, pour la modifier.
@@ -139,7 +140,7 @@ export function reachRequestOf(values: ReachFormValues, withGuests: boolean): Re
 // lecture partent sur toute portée. Null si les numéros d'invités tapés sont
 // invalides.
 export function tokenRequestOf(values: TokenFormValues): APITokenRequest | null {
-  const request: APITokenRequest = { name: values.name, expires_in_days: values.days, scope: values.scope };
+  const request: APITokenRequest = { name: values.name, client: values.client, expires_in_days: values.days, scope: values.scope };
   if (values.scope !== "write") {
     return values.reads.length === 0 ? request : { ...request, verbs: values.reads };
   }

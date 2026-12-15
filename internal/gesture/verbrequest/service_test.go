@@ -33,7 +33,7 @@ func newBench(t *testing.T) bench {
 	t.Helper()
 	db := storetest.Open(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	_, token, err := apitoken.New(db, logger).Create(context.Background(), apitoken.Request{Name: "agent", Scope: apitoken.ScopeWrite})
+	_, token, err := apitoken.New(db, logger).Create(context.Background(), apitoken.Request{Client: "test", Name: "agent", Scope: apitoken.ScopeWrite})
 	if err != nil {
 		t.Fatal(err)
 	}

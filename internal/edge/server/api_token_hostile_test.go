@@ -96,7 +96,7 @@ func TestHostileToken_EveryWriteRouteExceptTheVerbsIsRefusedAndNothingChanges(t 
 func TestHostileToken_TheWritingResticVerbsCannotBeGranted(t *testing.T) {
 	bench := readyResticBench(t)
 	for _, id := range []string{"restic.target.setup", "restic.target.remove", "restic.backup.create", "restic.backup.delete", "restic.backup.update", "restic.retain", "restic.forget"} {
-		_, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "essai " + id, Scope: apitoken.ScopeWrite, Verbs: []string{id}})
+		_, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "essai " + id, Scope: apitoken.ScopeWrite, Verbs: []string{id}})
 		if err == nil || err.Error() != apitoken.ErrVerbUnknown.Error() {
 			t.Errorf("%s : %v", id, err)
 		}
@@ -108,7 +108,7 @@ func TestHostileToken_TheWritingResticVerbsCannotBeGranted(t *testing.T) {
 func TestHostileToken_AReadTokenWritesNothingAtAll(t *testing.T) {
 	bench := readyResticBench(t)
 	backupID := bench.createServiceBackup(t)
-	cleartext, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "lecture", Scope: apitoken.ScopeRead})
+	cleartext, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "lecture", Scope: apitoken.ScopeRead})
 	if err != nil {
 		t.Fatal(err)
 	}

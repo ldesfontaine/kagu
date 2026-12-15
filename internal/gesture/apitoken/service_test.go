@@ -45,7 +45,7 @@ const machineLocal = machine.LocalID
 func TestCreate_DefaultsToReadAndNinetyDays(t *testing.T) {
 	service, _, _, logs := newService(t)
 	ctx := context.Background()
-	cleartext, token, err := service.Create(ctx, apitoken.Request{Name: "  mcp-maison  "})
+	cleartext, token, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "  mcp-maison  "})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestCreate_DefaultsToReadAndNinetyDays(t *testing.T) {
 		t.Fatalf("verify: %+v %v", verified, err)
 	}
 	// Deux tirages ne donnent jamais le même jeton.
-	other, _, err := service.Create(ctx, apitoken.Request{Name: "autre"})
+	other, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "autre"})
 	if err != nil || other == cleartext {
 		t.Fatalf("second token %q %v", other, err)
 	}
@@ -79,16 +79,16 @@ func TestCreate_RefusesWhatTheListDoesNotOffer(t *testing.T) {
 		request apitoken.Request
 		want    error
 	}{
-		"empty name":        {apitoken.Request{Name: "   "}, apitoken.ErrNameInvalid},
-		"long name":         {apitoken.Request{Name: strings.Repeat("é", apitoken.MaxNameLength+1)}, apitoken.ErrNameInvalid},
-		"control in name":   {apitoken.Request{Name: "a\x1bb"}, apitoken.ErrNameInvalid},
-		"verbs on read":     {apitoken.Request{Name: "x", Verbs: []string{"probe.pause"}}, apitoken.ErrVerbsNeedWrite},
-		"unknown verb":      {apitoken.Request{Name: "x", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.rename"}}, apitoken.ErrVerbUnknown},
-		"unknown scope":     {apitoken.Request{Name: "x", Scope: "admin"}, apitoken.ErrScopeInvalid},
-		"a year":            {apitoken.Request{Name: "x", Days: new(365)}, apitoken.ErrLifetimeInvalid},
-		"no expiry":         {apitoken.Request{Name: "x", Days: new(0)}, apitoken.ErrLifetimeInvalid},
-		"unlisted lifetime": {apitoken.Request{Name: "x", Days: new(14)}, apitoken.ErrLifetimeInvalid},
-		"negative":          {apitoken.Request{Name: "x", Days: new(-1)}, apitoken.ErrLifetimeInvalid},
+		"empty name":        {apitoken.Request{Client: "test", Name: "   "}, apitoken.ErrNameInvalid},
+		"long name":         {apitoken.Request{Client: "test", Name: strings.Repeat("é", apitoken.MaxNameLength+1)}, apitoken.ErrNameInvalid},
+		"control in name":   {apitoken.Request{Client: "test", Name: "a\x1bb"}, apitoken.ErrNameInvalid},
+		"verbs on read":     {apitoken.Request{Client: "test", Name: "x", Verbs: []string{"probe.pause"}}, apitoken.ErrVerbsNeedWrite},
+		"unknown verb":      {apitoken.Request{Client: "test", Name: "x", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.rename"}}, apitoken.ErrVerbUnknown},
+		"unknown scope":     {apitoken.Request{Client: "test", Name: "x", Scope: "admin"}, apitoken.ErrScopeInvalid},
+		"a year":            {apitoken.Request{Client: "test", Name: "x", Days: new(365)}, apitoken.ErrLifetimeInvalid},
+		"no expiry":         {apitoken.Request{Client: "test", Name: "x", Days: new(0)}, apitoken.ErrLifetimeInvalid},
+		"unlisted lifetime": {apitoken.Request{Client: "test", Name: "x", Days: new(14)}, apitoken.ErrLifetimeInvalid},
+		"negative":          {apitoken.Request{Client: "test", Name: "x", Days: new(-1)}, apitoken.ErrLifetimeInvalid},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -106,7 +106,7 @@ func TestCreate_EveryOfferedLifetimeWorks(t *testing.T) {
 	service, _, _, _ := newService(t)
 	ctx := context.Background()
 	for _, days := range apitoken.Lifetimes() {
-		_, token, err := service.Create(ctx, apitoken.Request{Name: fmt.Sprintf("durée %d", days), Days: new(days)})
+		_, token, err := service.Create(ctx, apitoken.Request{Client: "test", Name: fmt.Sprintf("durée %d", days), Days: new(days)})
 		if err != nil {
 			t.Fatalf("%d days: %v", days, err)
 		}
@@ -121,7 +121,7 @@ func TestCreate_StopsAtTheCeilingAndARevocationFreesASlot(t *testing.T) {
 	ctx := context.Background()
 	var first apitoken.Token
 	for i := range apitoken.MaxTokens {
-		_, token, err := service.Create(ctx, apitoken.Request{Name: fmt.Sprintf("jeton %d", i)})
+		_, token, err := service.Create(ctx, apitoken.Request{Client: "test", Name: fmt.Sprintf("jeton %d", i)})
 		if err != nil {
 			t.Fatalf("token %d: %v", i, err)
 		}
@@ -129,13 +129,13 @@ func TestCreate_StopsAtTheCeilingAndARevocationFreesASlot(t *testing.T) {
 			first = token
 		}
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "de trop"}); !errors.Is(err, apitoken.ErrTooMany) {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "de trop"}); !errors.Is(err, apitoken.ErrTooMany) {
 		t.Fatalf("over the ceiling: %v", err)
 	}
 	if err := service.Revoke(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "à nouveau"}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "à nouveau"}); err != nil {
 		t.Fatalf("after a revocation: %v", err)
 	}
 }
@@ -151,7 +151,7 @@ func TestCreate_TheCeilingHoldsUnderConcurrency(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, _, err := service.Create(ctx, apitoken.Request{Name: fmt.Sprintf("course %d", attempt)})
+			_, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: fmt.Sprintf("course %d", attempt)})
 			results <- err
 		}()
 	}
@@ -185,7 +185,7 @@ func TestVerify_RefusesUnknownRevokedAndExpiredTheSameWay(t *testing.T) {
 	if _, err := service.Verify(ctx, ""); !errors.Is(err, apitoken.ErrInvalid) {
 		t.Fatalf("empty: %v", err)
 	}
-	revoked, token, _ := service.Create(ctx, apitoken.Request{Name: "révoqué"})
+	revoked, token, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "révoqué"})
 	if err := service.Revoke(ctx, token.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +195,8 @@ func TestVerify_RefusesUnknownRevokedAndExpiredTheSameWay(t *testing.T) {
 	if err := service.Revoke(ctx, token.ID); !errors.Is(err, apitoken.ErrNotFound) {
 		t.Fatalf("revoke twice: %v", err)
 	}
-	short, _, _ := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)})
-	long, _, _ := service.Create(ctx, apitoken.Request{Name: "long", Days: new(90)})
+	short, _, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "court", Days: new(30)})
+	long, _, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "long", Days: new(90)})
 	tick.now = testNow.Add(30 * 24 * time.Hour)
 	if _, err := service.Verify(ctx, short); !errors.Is(err, apitoken.ErrInvalid) {
 		t.Fatalf("expired at its deadline: %v", err)
@@ -214,7 +214,7 @@ func TestVerify_RefusesUnknownRevokedAndExpiredTheSameWay(t *testing.T) {
 func TestVerify_NotesTheLastUseAtMostOncePerMinute(t *testing.T) {
 	service, tick, db, _ := newService(t)
 	ctx := context.Background()
-	cleartext, token, _ := service.Create(ctx, apitoken.Request{Name: "lecteur"})
+	cleartext, token, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "lecteur"})
 	lastUsed := func() time.Time {
 		t.Helper()
 		stored, err := db.GetAPIToken(ctx, ident.HashToken(cleartext))
@@ -253,9 +253,9 @@ func TestVerify_NotesTheLastUseAtMostOncePerMinute(t *testing.T) {
 func TestRevokeAll_CountsTheLiveTokensAndLeavesNothing(t *testing.T) {
 	service, tick, _, _ := newService(t)
 	ctx := context.Background()
-	live, _, _ := service.Create(ctx, apitoken.Request{Name: "vivant"})
-	other, _, _ := service.Create(ctx, apitoken.Request{Name: "autre", Days: new(90)})
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)}); err != nil {
+	live, _, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "vivant"})
+	other, _, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "autre", Days: new(90)})
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "court", Days: new(30)}); err != nil {
 		t.Fatal(err)
 	}
 	tick.now = testNow.Add(31 * 24 * time.Hour)
@@ -277,10 +277,10 @@ func TestRevokeAll_CountsTheLiveTokensAndLeavesNothing(t *testing.T) {
 func TestPurge_RemovesTheExpiredOnly(t *testing.T) {
 	service, tick, db, _ := newService(t)
 	ctx := context.Background()
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "court", Days: new(30)}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "court", Days: new(30)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "long", Days: new(90)}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "long", Days: new(90)}); err != nil {
 		t.Fatal(err)
 	}
 	tick.now = testNow.Add(40 * 24 * time.Hour)
@@ -318,14 +318,14 @@ func TestAudit_NamesTheTokenNeverItsSecret(t *testing.T) {
 	service.SetAuditor(recorder)
 	ctx := audit.WithActor(context.Background(), audit.Operator("lucas"))
 
-	cleartext, token, err := service.Create(ctx, apitoken.Request{Name: "mcp-maison", Days: new(7)})
+	cleartext, token, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "mcp-maison", Days: new(7)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Revoke(ctx, token.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "second"}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.RevokeAll(ctx); err != nil {
@@ -366,7 +366,7 @@ func TestCreate_WriteTokenCarriesItsVerbs(t *testing.T) {
 	service, _, _, _ := newService(t)
 	ctx := context.Background()
 	cleartext, token, err := service.Create(ctx, apitoken.Request{
-		Name: "agent", Scope: apitoken.ScopeWrite, Verbs: []string{"probe.pause", "agent.ping", "probe.pause"},
+		Client: "test", Name: "agent", Scope: apitoken.ScopeWrite, Verbs: []string{"probe.pause", "agent.ping", "probe.pause"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +390,7 @@ func TestCreate_WriteTokenCarriesItsVerbs(t *testing.T) {
 
 func TestCreate_WriteTokenWithoutVerbCanDoNothing(t *testing.T) {
 	service, _, _, _ := newService(t)
-	_, token, err := service.Create(context.Background(), apitoken.Request{Name: "muet", Scope: apitoken.ScopeWrite})
+	_, token, err := service.Create(context.Background(), apitoken.Request{Client: "test", Name: "muet", Scope: apitoken.ScopeWrite})
 	if err != nil || len(token.Verbs) != 0 || token.CanDo("agent.ping") {
 		t.Fatalf("%+v %v", token, err)
 	}
@@ -409,12 +409,12 @@ func TestCreate_ReadTokenNeverCanDo(t *testing.T) {
 func TestCreate_RefusesANameALiveTokenAlreadyBears(t *testing.T) {
 	service, _, _, _ := newService(t)
 	ctx := context.Background()
-	_, first, err := service.Create(ctx, apitoken.Request{Name: "agent-veille"})
+	_, first, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "agent-veille"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"agent-veille", "  agent-veille ", "Agent-Veille"} {
-		if _, _, err := service.Create(ctx, apitoken.Request{Name: name}); !errors.Is(err, apitoken.ErrNameTaken) {
+		if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: name}); !errors.Is(err, apitoken.ErrNameTaken) {
 			t.Fatalf("%q: %v", name, err)
 		}
 	}
@@ -424,13 +424,13 @@ func TestCreate_RefusesANameALiveTokenAlreadyBears(t *testing.T) {
 	if err := service.Revoke(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.Create(ctx, apitoken.Request{Name: "agent-veille"}); err != nil {
+	if _, _, err := service.Create(ctx, apitoken.Request{Client: "test", Name: "agent-veille"}); err != nil {
 		t.Fatalf("after a revocation: %v", err)
 	}
 }
 
 func writeRequest(name string, reach apitoken.Reach) apitoken.Request {
-	return apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{"agent.ping"}, Reach: reach}
+	return apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{"agent.ping"}, Reach: reach}
 }
 
 // Une portée neuve est jugée : machines connues, numéros valides, doublons
@@ -459,7 +459,7 @@ func TestCreate_JudgesTheReach(t *testing.T) {
 		"guest zero":      {writeRequest("b", apitoken.Reach{OnlyGuests: true, Guests: []int{0}}), apitoken.ErrGuestInvalid},
 		"guest too large": {writeRequest("c", apitoken.Reach{OnlyGuests: true, Guests: []int{apitoken.MaxGuestID + 1}}), apitoken.ErrGuestInvalid},
 		"read with a reach": {
-			apitoken.Request{Name: "d", Reach: apitoken.Reach{OnlyMachines: true}}, apitoken.ErrReachNeedsWrite,
+			apitoken.Request{Client: "test", Name: "d", Reach: apitoken.Reach{OnlyMachines: true}}, apitoken.ErrReachNeedsWrite,
 		},
 	}
 	for name, c := range cases {
@@ -518,7 +518,7 @@ func TestSetReach_ReplacesTheReachAndRecordsIt(t *testing.T) {
 	if _, err := service.SetReach(ctx, "inconnu", apitoken.Reach{}); !errors.Is(err, apitoken.ErrNotFound) {
 		t.Fatalf("unknown token: %v", err)
 	}
-	_, reader, _ := service.Create(ctx, apitoken.Request{Name: "lecteur"})
+	_, reader, _ := service.Create(ctx, apitoken.Request{Client: "test", Name: "lecteur"})
 	if _, err := service.SetReach(ctx, reader.ID, apitoken.Reach{OnlyMachines: true}); !errors.Is(err, apitoken.ErrReachNeedsWrite) {
 		t.Fatalf("read token: %v", err)
 	}

@@ -360,7 +360,7 @@ func TestVerbRequests_AReachLimitedTokenCannotAskForAnotherMachine(t *testing.T)
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	cleartext, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{"local"}},
 	})
 	if err != nil {
@@ -550,7 +550,7 @@ func TestR_A4_16(t *testing.T) {
 		server.enroll(t, "vps-paris-1", remoteID)
 		days := 30
 		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-			Name: "court", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}, Days: &days,
+			Client: "test", Name: "court", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}, Days: &days,
 		})
 		if err != nil {
 			t.Fatal(err)

@@ -23,7 +23,7 @@ func TestR_A4_5_AVerbOnAServiceIsJudgedOnTheServiceNotOnAMachineInTheBody(t *tes
 	server.seedContainers(t)
 	app, _, proxy := server.seedLinkedServices(t)
 	bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"link.declare"},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"link.declare"},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {
@@ -120,7 +120,7 @@ func TestR_A4_2_AVerbWithoutAnObjectIsRefusedToALimitedToken(t *testing.T) {
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	issue := func(name string, reach apitoken.Reach) string {
-		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{verb.CreateProject}, Reach: reach})
+		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: []string{verb.CreateProject}, Reach: reach})
 		if err != nil {
 			t.Fatal(err)
 		}

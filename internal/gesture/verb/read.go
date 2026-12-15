@@ -50,6 +50,14 @@ type Reading struct {
 	// réponse contre une portée limitée : la lecture n'est ouverte qu'aux
 	// jetons sans limite (R-A4-17).
 	Unscoped bool
+	// Counted dit que la lecture livre du texte de tiers ou l'export : le
+	// serveur compte ses lectures par jeton, route et objet, et en écrit une
+	// ligne d'audit par heure (R-A4-18).
+	Counted bool
+	// Egress dit que la lecture fait partir du serveur une requête vers une
+	// destination que le jeton ne choisit pas : seul le verdict d'une adresse
+	// (D5) le fait (R-A4-20).
+	Egress bool
 }
 
 // ThirdPartyField est un champ de la réponse que Kagu n'a pas écrit. Path est la suite
