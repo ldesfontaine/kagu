@@ -8305,7 +8305,7 @@ verbes se croisent avec `agentwire` et `audit` dans
 | `machine.public_name.set` | `PUT /api/machines/{id}/public-name` (corps `{"public_name"}`, vide : retire) | 1 | lui-même, avec l'ancienne valeur | — | `machine.public_name` |
 | `service.declare` | `POST /api/directory/services` (créer, cible l'environnement du champ `environment_id`) et `PUT /api/directory/services/{id}` (modifier, cible le service) | 1 **borné** : calculé à chaque requête (« Une déclaration par jeton ») | lui-même, avec la déclaration d'avant (celui d'une création, `service.discard`, vient avec D6) | — | `service.create` (POST), `service.update` (PUT) |
 | `service.revert` | `POST /api/directory/services/{id}/actions/revert` (corps `{"number"}`, le rang de la version) | 1 **borné** : calculé à chaque requête (« Un retour par jeton ») | `service.deploy` | `docker.update` | `action.order` |
-| `service.deploy` | `POST /api/directory/services/{id}/actions/deploy` (corps facultatif `{"units": {nom: {version, digest}}}`, jeton : l'empreinte est obligatoire, jamais une image ni une commande) | 1 | `service.revert` | `docker.update` (`docker.deploy` au premier déploiement) | `action.order` |
+| `service.deploy` | `POST /api/directory/services/{id}/actions/deploy` (corps facultatif `{"units": {nom: {version, digest}}, "label": "5.2.3"}`, `label` facultatif : le nom de la version, jeton : l'empreinte est obligatoire, jamais une image ni une commande) | 1 | `service.revert` | `docker.update` (`docker.deploy` au premier déploiement) | `action.order` |
 | `service.move` | `POST /api/directory/services/{id}/actions/move` (corps `{"environment_id"}`, vide : nulle part, ou `{"project_name"}` : un projet créé avec son principal) | 1 ; cible le service, range dans un environnement (`Verb.Into`) : refusé à tout jeton limité (QA-26) | lui-même | — | `service.move` (et `project.create` pour un projet créé) |
 | `project.create` | `POST /api/directory/projects` | 1 ; sans objet (`none`) : refusé à tout jeton limité | `project.delete` | — | `project.create` |
 | `project.update` | `PUT /api/directory/projects/{id}` | 1 ; cible le projet : refusé à tout jeton limité | lui-même | — | `project.update` |
@@ -8572,8 +8572,22 @@ sous « Automatiser » › « Déployer depuis la CI » (pli fermé) : nom `ci-<
 préfixe. La ligne `curl`, le script `deploy-kagu.sh` et les trois exemples de
 job (GitHub Actions, Forgejo Actions, GitLab CI) portent l'ID du service et
 l'adresse par laquelle la fiche est ouverte ; le corps JSON se fabrique par `jq`.
-Le script attend par `GET /api/actions/{id}?wait=60` (T11-08) ; le nom de la
-version (`label`, T11-13) n'existe pas encore : la ligne ne le passe pas.
+Le script attend par `GET /api/actions/{id}?wait=60` (T11-08).
+
+**Le nom de la version par la CI** (T11-13, R-D8-10). Le corps de
+`service.deploy` porte `label` (`deployUnitsRequest.Label`, aussi sans `units`) :
+`DeployImages` et `DeployDeclared` le passent à `send`, qui le juge par
+`ReleaseLabelOf` (64 caractères au plus, `shape.Label`, sans caractère de
+contrôle ; blanc : l'étiquette de l'image). Un nom refusé est
+`422 deploy.release_label_invalid`, jugé avant le rejeu : aucune version, aucun
+ordre. Le nom ne compte ni dans l'idempotence (`runOfSameImages`), ni dans
+l'ordre, ni dans la portée : le même appel avec un autre `label` rend le même
+run (`200`) et le nom de la première version. La réponse porte `label`
+(celui de la version écrite, sinon celui qu'a donné l'appel). Un jeton lit le
+nom marqué `release_label` (`GET …/releases`, `…/releases/{number}`, `run.read`).
+**Coût** : `service.release.label` reste fermé aux jetons ; l'ouvrir change ce
+qu'un agent IA peut faire, c'est la décision de Lucas. Le script et les trois
+jobs portent `LABEL` ; la page est [`docs/deployer-depuis-la-ci.md`](../deployer-depuis-la-ci.md).
 
 **Lire le registre des gestes.** `GET /api/gestures` (niveau 0, ouverte à la
 personne et à tout jeton valide, `gestures.read`) rend **chaque geste du

@@ -117,7 +117,7 @@ func (s *Server) updateModel(w http.ResponseWriter, r *http.Request) {
 	for _, move := range plan.Images {
 		images[move.UnitID] = deploy.Image{Version: move.ToVersion, Digest: move.ToDigest}
 	}
-	run, err := s.deploy.DeployImages(r.Context(), r.PathValue("id"), images, audit.ActorFrom(r.Context()))
+	run, err := s.deploy.DeployImages(r.Context(), r.PathValue("id"), images, "", audit.ActorFrom(r.Context()))
 	if s.failed(w, r, err, directory.ErrNotFound) {
 		return
 	}
