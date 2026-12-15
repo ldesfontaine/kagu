@@ -1274,7 +1274,9 @@
       "level": 3,
       "token": false,
       "body": [
-        "note"
+        "note",
+        "ports",
+        "fingerprints"
       ]
     },
     {

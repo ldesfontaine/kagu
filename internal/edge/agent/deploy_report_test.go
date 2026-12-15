@@ -3,12 +3,10 @@ package agent
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/dockerapi"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -488,7 +487,7 @@ func assertNoEnvValue(t *testing.T, result agentwire.ActionResult) {
 		t.Fatal(err)
 	}
 	for _, value := range reportEnvValues {
-		for _, form := range []string{value, url.QueryEscape(value), base64.StdEncoding.EncodeToString([]byte(value))} {
+		for _, form := range testkit.WitnessForms(value) {
 			if bytes.Contains(encoded, []byte(form)) {
 				t.Errorf("a form of an env value left the machine: %q", form)
 			}

@@ -31,9 +31,11 @@ var writesWithoutScreen = map[string]string{
 	"PUT /api/machines/{id}/expected-ports/{proto}/{port}":    "« C'est attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-BOUTONS",
 	"DELETE /api/machines/{id}/expected-ports/{proto}/{port}": "« Plus attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-BOUTONS",
 	"POST /api/machines/{id}/exposure/accept-all":             "« Tout marquer attendu », sur l'onglet Exposition de la fiche machine : le bouton vient avec FIX-T1010-ACCEPTALL",
-	"POST /ping/{token}":                                      "le ping d'une tâche, appelé par la tâche",
-	"POST /ping/{token}/start":                                "le ping d'une tâche, appelé par la tâche",
-	"POST /ping/{token}/{code}":                               "le ping d'une tâche, appelé par la tâche",
+	"POST /mcp":                 "le point MCP n'a pas d'écran : un client MCP, muni d'un jeton, y envoie ses messages (R-G2-8)",
+	"DELETE /mcp":               "le point MCP n'a pas d'écran : un client MCP y ferme sa session (R-G2-8)",
+	"POST /ping/{token}":        "le ping d'une tâche, appelé par la tâche",
+	"POST /ping/{token}/start":  "le ping d'une tâche, appelé par la tâche",
+	"POST /ping/{token}/{code}": "le ping d'une tâche, appelé par la tâche",
 }
 
 var frontWritePattern = regexp.MustCompile(`"((?:POST|PUT|DELETE) /[^"]+)"`)

@@ -40,7 +40,7 @@ func init() {
 	})
 	Default.MustRegister(Verb{
 		ID: "exposure.accept_all", Route: "POST /api/machines/{id}/exposure/accept-all",
-		Params: []string{"id"}, Body: []string{"note"}, Target: TargetMachine,
+		Params: []string{"id"}, Body: []string{"note", "ports", "fingerprints"}, Target: TargetMachine,
 		Label: "api_token.verb_exposure_accept_all", Summary: "api_token.verb_exposure_accept_all_text",
 		Level: 3, Reason: reason, Audit: audit.ExpectedPortCreate,
 	})

@@ -8083,7 +8083,30 @@ Le serveur HTTP borne ce qu'un client garde ouvert (R-A2-18).
 
 ## Comment un agent IA lit Kagu
 
-Kagu ne parle pas MCP. **mcp-maison**, un serveur MCP à part
+Le serveur parle MCP sur **`/mcp`** (T11-19, transport Streamable HTTP :
+`POST` pour les messages JSON-RPC, `GET` pour le flux d'événements, `DELETE`
+pour fermer la session ; `initialize`, `ping`, `tools/list`, `tools/call`).
+Tant que les outils ne sont pas générés (T11-20), `tools/list` rend une liste
+vide.
+
+| Règle | Ce que le serveur tient |
+|---|---|
+| Accès (R-G2-8) | Un jeton de la page « Agents IA », en `Authorization: Bearer`, jugé par `admitAPIToken` : portée, échéance, révocation et débit de lecture de ce jeton valent tels quels. Sans jeton, jeton révoqué ou échu, ou sans compte : `401`, rien ne s'ouvre. Un cookie de session n'ouvre rien |
+| Aucun OAuth | Pas de `/register`, `/authorize`, `/token`, ni `/.well-known/oauth-*` : tout `/mcp/…` répond `404`. *Coût :* un client qui n'attend qu'OAuth ne s'y branche pas |
+| Origine | Un `Origin` qui n'est pas celui de Kagu, un `Host` inconnu : `403` ; un pair qui contourne le mandataire : refusé comme l'interface |
+| Sessions (R-GESTE-9) | Un jeton, un client : une session porte l'identifiant du jeton qui l'a ouverte, et un autre jeton la voit absente (`404`). Huit sessions par jeton au plus ; deux sessions du même jeton partagent son débit. Une session sans appel depuis 30 minutes est oubliée ; elle ne survit pas au redémarrage |
+| Connexions (R-A2-18) | Une session est une connexion comme une autre : le flux `GET` tient sa place dans `max_connections` et dans la borne par source, et n'a pas de durée d'écriture ; il envoie un ping toutes les 15 s, et se ferme quand le jeton est révoqué ou échu |
+| Audit | Chaque appel porte un `X-MCP-Request-Id` tiré par le serveur (16 hexadécimaux, rendu dans la réponse ; celui du client est écarté), recopié dans l'audit. L'acteur est le jeton, sans « pour qui » (`X-MCP-Maison-User` est écarté) |
+| Sortie (R-A4-20) | `/mcp` ne compose vers aucune adresse |
+
+Le transport est écrit sur la bibliothèque standard (`internal/edge/server/mcp`),
+sans le SDK officiel. *Coût :* le transport est à relire ici quand la
+spécification change ; *gain :* aucune dépendance de plus à suivre. Hors du
+SSO : `/mcp` n'est pas dans les chemins que le proxy `--sso` laisse passer, un
+client MCP joint donc Kagu par l'adresse de `listen`, comme mcp-maison.
+
+mcp-maison reste servi à part pour openCloud jusqu'à la bascule ; ce qui suit
+décrit son rôle. **mcp-maison**, un serveur MCP à part
 (`installation.md`, « Brancher un agent IA »), sert les outils à l'agent IA
 et lit l'API de Kagu avec un **jeton d'API** (dont l'inventaire des
 sauvegardes et leur historique, « L'inventaire et l'historique »). Ce que Kagu fournit :
@@ -9427,7 +9450,7 @@ inconnues du fichier, donc refusées avec leur ligne.
 | --- | --- | --- |
 | `PUT` / `DELETE /api/machines/{id}/expected-ports/{proto}/{port}` | « C'est attendu » (note facultative, 200 caractères) ; le retirer remet le port parmi ce qu'on signale. 404 si le port n'était pas attendu | `expected_port.create` / `.delete` |
 | `PUT` / `DELETE /api/ssh-keys/known/{fingerprint}` | « Reconnaître » (un nom de 80 caractères) ; l'empreinte vaut sur **toutes** les machines. 404 si elle n'était pas reconnue | `known_ssh_key.create` / `.delete` |
-| `POST /api/machines/{id}/exposure/accept-all` | « Tout marquer attendu » : chaque port non expliqué et chaque clé non reconnue de la machine, en un geste, la note nommant les clés (sans note, le nom de la machine). Rend `{ports, keys}`. Verbe `exposure.accept_all`, même niveau 3 (la garde R-A4-1 veut chaque écriture classée) | une ligne **par élément** |
+| `POST /api/machines/{id}/exposure/accept-all` | « Tout marquer attendu » : le corps porte `ports` (`"9100/tcp"`) et `fingerprints`, la liste que l'écran a montrée ; le serveur ne marque que ce qui est listé et encore non expliqué au relevé du jour, un élément absent du relevé est refusé (422 `exposure.not_reported`), la note (200 caractères pour les ports, 80 pour le nom d'une clé) est jugée avant la première écriture. La note nomme les clés (sans note, le nom de la machine). Rend `{ports, keys}`. Verbe `exposure.accept_all`, même niveau 3 (la garde R-A4-1 veut chaque écriture classée) | une ligne **par élément** |
 
 L'écran propose « Tout marquer attendu » une fois, liste sous les yeux. La
 lecture (`GET …/exposure`, `GET /api/ssh-keys`) dit pour chaque clé

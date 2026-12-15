@@ -19,6 +19,7 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/redact"
+	"github.com/ldesfontaine/kagu/internal/kit/testkit"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -486,7 +487,7 @@ func TestR_SEC_3_AGeneratedValueNeverLeavesTheMachine(t *testing.T) {
 		t.Fatalf("nothing was drawn before up: %q", drawn)
 	}
 	reported, _ := json.Marshal(results)
-	for _, form := range []string{drawn, url.QueryEscape(drawn), base64.StdEncoding.EncodeToString([]byte(drawn))} {
+	for _, form := range testkit.WitnessForms(drawn) {
 		if strings.Contains(string(reported), form) || strings.Contains(f.logs.String(), form) {
 			t.Fatalf("the drawn value left the machine (%q):\n%s\n%s", form, reported, f.logs.String())
 		}
