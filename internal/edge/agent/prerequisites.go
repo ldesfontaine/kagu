@@ -358,6 +358,19 @@ func planLegacyVzdumpGate(system System) ([]Prerequisite, error) {
 	}}}, nil
 }
 
+// RemoveLegacyVzdumpGate est le geste de tout root de Kagu sur la machine
+// (grant et revoke par leur plan, « agent gate update », upgrade) : la porte
+// provisoire ne tourne pas sous le compte de l'agent, rien ne la met à jour, et
+// elle ne juge ni ordre ni droit (R-A5-9). Rend ce qui a été retiré, rien si
+// elle n'est plus là.
+func RemoveLegacyVzdumpGate(system System) ([]Prerequisite, error) {
+	plan, err := planLegacyVzdumpGate(system)
+	if err != nil {
+		return nil, err
+	}
+	return layPrerequisites(system, plan)
+}
+
 // planRootGate pose la porte root quand un droit qui passe par elle est
 // accordé (terminal.host, network.private), ou la retire quand plus aucun ne
 // l'est (R-A5-9). Une porte dont les unités sont déjà celles-ci et dont la

@@ -150,9 +150,12 @@ const (
 	ReasonDockerDenied = "docker_denied"
 	// Les raisons du droit backup.produce : la porte root n'est pas posée,
 	// elle refuse le compte de l'agent, ou vzdump lui-même manque.
-	ReasonGateMissing     = "gate_missing"
-	ReasonGateDenied      = "gate_denied"
-	ReasonProducerMissing = "producer_missing"
+	ReasonGateMissing = "gate_missing"
+	ReasonGateDenied  = "gate_denied"
+	// La porte vzdump provisoire d'avant la porte root tient encore : un geste
+	// de root la retire (R-A5-9).
+	ReasonLegacyGatePresent = "legacy_gate_present"
+	ReasonProducerMissing   = "producer_missing"
 	// Les raisons de l'ordre backup.produce : le producteur n'est pas de ceux
 	// que l'agent sait lancer, il a échoué (sa sortie d'erreur est dans le
 	// résultat), ou l'archive n'a pas pu être téléversée au serveur.
@@ -384,7 +387,7 @@ func RefusalReasons() []string {
 		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy, ReasonServiceUnhealthy,
 		ReasonRouteHostReserved,
 		ReasonPathDenied, ReasonDockerDenied,
-		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
+		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied, ReasonLegacyGatePresent,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,
 		ReasonProxmoxTokenMissing, ReasonProxmoxTokenUnsafe, ReasonProxmoxPinMissing,
 		ReasonProxmoxUnreachable, ReasonProxmoxCertificate, ReasonProxmoxUnauthorized, ReasonProxmoxBadResponse,
