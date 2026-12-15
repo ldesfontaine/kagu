@@ -179,8 +179,8 @@ type Deployer interface {
 	Redeploy(ctx context.Context, serviceID string, variables map[string]string, label string, withoutBackup bool) (action.Run, error)
 	// DeployDeclared déploie la déclaration telle quelle ; DeployImages change
 	// d'abord la version et l'empreinte d'unités (service.deploy, D8).
-	DeployDeclared(ctx context.Context, serviceID string) (action.Run, error)
-	DeployImages(ctx context.Context, serviceID string, images map[string]deploy.Image, origin audit.Actor) (action.Run, error)
+	DeployDeclared(ctx context.Context, serviceID, label string) (action.Run, error)
+	DeployImages(ctx context.Context, serviceID string, images map[string]deploy.Image, label string, origin audit.Actor) (action.Run, error)
 	// ProtectAddress pose le SSO ou le mot de passe d'une adresse ; un mot de
 	// passe part dans le secret d'un redéploiement (run non nul).
 	ProtectAddress(ctx context.Context, serviceID, addressID string, protection directory.AddressProtection, password string) (*action.Run, error)

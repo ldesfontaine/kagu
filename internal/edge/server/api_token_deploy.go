@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
@@ -16,9 +17,11 @@ import (
 // Le corps d'un jeton pour service.deploy (R-D8-1, R-D8-2) : des versions et
 // des empreintes, par nom d'unité déjà déclarée. Rien d'autre : un champ de
 // plus, au sommet ou dans une unité (image, command…), est refusé 422
-// (R-D8-12).
+// (R-D8-12). label est le nom de la version (R-D8-10), un affichage : ni
+// l'idempotence, ni l'ordre, ni la portée ne le lisent.
 type deployUnitsRequest struct {
 	Units map[string]deployUnitRequest `json:"units"`
+	Label string                       `json:"label"`
 }
 
 type deployUnitRequest struct {
@@ -28,18 +31,23 @@ type deployUnitRequest struct {
 
 // deployReplyJSON est la réponse d'un jeton à service.deploy : l'ordre, le
 // rang de la version qu'il écrit (null avant qu'elle existe : la sauvegarde
-// d'avant part d'abord) et son état.
+// d'avant part d'abord), son nom et son état.
 type deployReplyJSON struct {
 	RunID       string `json:"run_id"`
 	Release     *int   `json:"release"`
+	Label       string `json:"label"`
 	State       string `json:"state"`
 	ReverseWith string `json:"reverse_with"`
 }
 
 // hasExactVersionKeys tient la casse que encoding/json ignore : les clés sont
-// exactement units, version et digest (« Units » est une autre clé, R-D8-12).
+// exactement units, label, version et digest (« Units » est une autre clé,
+// R-D8-12).
 func hasExactVersionKeys(fields map[string]json.RawMessage) bool {
 	for name, raw := range fields {
+		if name == "label" {
+			continue
+		}
 		if name != "units" {
 			return false
 		}
@@ -90,7 +98,7 @@ func (s *Server) deployedByToken(offered verb.Verb, next http.HandlerFunc) http.
 		if s.failed(w, r, err, directory.ErrNotFound) {
 			return
 		}
-		s.replyDeploy(w, offered, run, before, after)
+		s.replyDeploy(w, offered, run, request.Label, before, after)
 	}
 }
 
@@ -98,7 +106,7 @@ func (s *Server) deployedByToken(offered verb.Verb, next http.HandlerFunc) http.
 // unités, sinon ces images, dont chacune porte son empreinte (R-D8-3).
 func (s *Server) deployBy(ctx context.Context, serviceID string, request deployUnitsRequest) (action.Run, error) {
 	if request.Units == nil {
-		return s.deploy.DeployDeclared(ctx, serviceID)
+		return s.deploy.DeployDeclared(ctx, serviceID, request.Label)
 	}
 	byName := make(map[string]deploy.Image, len(request.Units))
 	for name, unit := range request.Units {
@@ -116,18 +124,19 @@ func (s *Server) deployBy(ctx context.Context, serviceID string, request deployU
 		return action.Run{}, err
 	}
 	// L'auteur de la version est le jeton, posé dans le contexte par la porte.
-	return s.deploy.DeployImages(ctx, serviceID, images, audit.ActorFrom(ctx))
+	return s.deploy.DeployImages(ctx, serviceID, images, request.Label, audit.ActorFrom(ctx))
 }
 
 // replyDeploy répond l'ordre. Une version déjà là avant l'appel est celle
 // d'un rejeu : 200, le même run. Sans version trouvée (la sauvegarde d'avant
-// part d'abord), l'ordre est neuf : 202.
-func (s *Server) replyDeploy(w http.ResponseWriter, offered verb.Verb, run action.Run, before, after []deploy.Release) {
-	reply := deployReplyJSON{RunID: run.ID, State: string(deploy.ReleasePending), ReverseWith: offered.Reverse}
+// part d'abord), l'ordre est neuf : 202, et son nom est celui qu'a donné
+// l'appel. Une version trouvée dit le sien.
+func (s *Server) replyDeploy(w http.ResponseWriter, offered verb.Verb, run action.Run, given string, before, after []deploy.Release) {
+	reply := deployReplyJSON{RunID: run.ID, Label: strings.TrimSpace(given), State: string(deploy.ReleasePending), ReverseWith: offered.Reverse}
 	status := http.StatusAccepted
 	if index := slices.IndexFunc(after, func(release deploy.Release) bool { return release.RunID == run.ID }); index >= 0 {
 		written := after[index]
-		reply.Release, reply.State = &written.Number, string(written.State)
+		reply.Release, reply.Label, reply.State = &written.Number, written.Label, string(written.State)
 		if len(before) > 0 && written.Number <= before[0].Number {
 			status = http.StatusOK
 		}

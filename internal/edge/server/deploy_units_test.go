@@ -32,7 +32,13 @@ func deployPath(serviceID string) string {
 // finishOrder : l'agent dit l'ordre réussi.
 func finishOrder(t *testing.T, server *testServer, session *machine.Session, runID string) {
 	t.Helper()
-	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: agentwire.ActionSucceeded}}}
+	finishOrderAs(t, server, session, runID, agentwire.ActionSucceeded)
+}
+
+// finishOrderAs : l'agent dit l'ordre fini dans cet état.
+func finishOrderAs(t *testing.T, server *testServer, session *machine.Session, runID string, state agentwire.ActionState) {
+	t.Helper()
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state}}}
 	if got := server.agentPost(session.Token, "/agent/signal", agentwire.SignalRequest{Actions: &report}); got.Code != http.StatusNoContent {
 		t.Fatalf("order result: %d %s", got.Code, got.Body.String())
 	}
