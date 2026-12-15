@@ -237,6 +237,11 @@ func init() {
 			ThirdParty: texts(untrusted.ContainerName, "runs[].source"),
 		},
 		{ID: "token.verbs.read", Route: "GET /api/token/verbs", Token: true, OwnText: true, Filter: FilterNone},
+		// Le registre des gestes : ce que le serveur sait des gestes, que le
+		// client d'un jeton lit au lieu de le recopier (R-G2-5). Les champs de
+		// tiers qu'il décrit ne sont pas des textes de tiers : le texte est celui
+		// du registre et du catalogue.
+		{ID: "gestures.read", Route: "GET /api/gestures", Token: true, OwnText: true, Filter: FilterNone},
 		// « Vérifier » une adresse : la lecture par POST rend ce que la sonde a
 		// reçu du service, un texte de tiers (D5, R-D5-7).
 		{
