@@ -8086,10 +8086,12 @@ l'acteur du journal, et un moyen de voir si mcp-maison répond.
 ### Le jeton
 
 1. L'opérateur en crée un sous Paramètres → Agent IA → **Jetons d'API** : un nom (80
-   caractères au plus), une **échéance obligatoire** de 7, 30 ou 90 jours (défaut
+   caractères au plus), le **client** qui le portera (64 caractères au plus,
+   **obligatoire** : `422 api_token.client_invalid` ; « Claude Code sur mon
+   portable » ; un jeton sert un seul client, R-A4-19), une **échéance obligatoire** de 7, 30 ou 90 jours (défaut
    90), une **portée** (lecture par défaut, ou écriture) et, pour l'écriture,
    les **verbes** cochés (`POST /api/settings/api-tokens`
-   `{name, expires_in_days, scope, verbs}` ; « jamais » (0), 365 jours ou toute
+   `{name, client, expires_in_days, scope, verbs}` ; « jamais » (0), 365 jours ou toute
    autre valeur : `422 api_token.lifetime_invalid`). Aucun jeton n'est sans
    échéance, aucun ne vit plus de 90 jours : **le coût** est un jeton à
    renouveler tous les trois mois au plus.
@@ -8874,6 +8876,39 @@ Les écritures par jeton sont les verbes : chacune s'écrit sous cet acteur, ave
 son `on_behalf_of`, par le même composant et le même événement d'audit que
 l'opérateur (`probe.pause`, `heartbeat.pause`, `action.order`…). Le champ n'est
 jamais lu du corps de la requête : un test y met un `on_behalf_of` forgé.
+
+### Les lectures tracées et `X-MCP-Request-Id`
+
+Le serveur ne laisse pas une ligne d'audit par lecture : un agent qui suit un
+journal en ferait des milliers par heure, et la purge de l'audit emporterait
+les gestes avec. Il **compte en mémoire**, par (jeton, lecture, objet), les
+lectures que le registre marque `Counted` : `logs.read`, les dossiers de
+diagnostic (`machine.diagnosis.read`, `service.diagnosis.read`) et
+`manifest.export` (R-A4-18, W-M11). À chaque **heure pleine** et à l'arrêt de
+`serve`, une ligne `api_token.read` par compte non nul : acteur `api`, objet le
+jeton, `details` : `route` (l'identifiant de la lecture), `object` (vide pour
+l'export), `count`, `first_at`, `last_at`. Le compte se fait à l'admission du
+jeton, avant le handler : une lecture refusée plus loin compte quand même.
+
+**Le coût.** Un plantage de `serve` perd au plus l'heure de comptes en cours,
+jamais un geste : les verbes s'écrivent à l'audit à l'instant où ils réussissent.
+
+L'en-tête `X-MCP-Request-Id`, posé par le point MCP du serveur (T11-19), est lu
+comme `X-MCP-Maison-User` : exactement une valeur, sans caractère de contrôle,
+64 caractères au plus. Chaque ligne d'audit d'un geste fait par un jeton le
+recopie dans `details.mcp_request_id`, posé par le `Recorder` depuis le
+contexte, jamais par le geste. Aucun en-tête « pour qui » : le jeton désigne le
+client (#578).
+
+### Aucune sortie choisie par le jeton
+
+Le registre marque `Egress` les deux gestes ouverts aux jetons qui font sortir
+le serveur : la lecture `service.address.check` (D5) et le verbe
+`images.updates.check` (R-A4-20). Un test remplace la garde `egress.DialWith`
+par un compteur (`egress.Observer`) et joue chaque autre route ouverte aux
+jetons : aucune ne compose. `POST /api/manifest/plan` et `/apply` sont au
+registre au niveau 3, fermés aux jetons (R-A4-21) : un jeton qui porte tous les
+verbes reçoit `403 api_token.route_forbidden`.
 
 ### Vérifier mcp-maison
 

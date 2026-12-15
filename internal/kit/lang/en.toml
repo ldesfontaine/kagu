@@ -3637,6 +3637,7 @@ notifications_intro = "How {product} notifies you: the channels alerts go to, th
 invalid = "API token refused: unknown, revoked or expired."
 route_forbidden = "Request refused: an API token only reads what it opens (installation.md, “Connect an AI agent”)."
 name_invalid = "The name must be 1 to 80 characters."
+client_invalid = "The client that carries the token must be 1 to 64 characters."
 too_many = "Request refused: 16 API tokens at most."
 verb_machine_base_domain_set = "Set the base domain of a machine"
 verb_machine_base_domain_set_text = "Files a request to set, change or remove (empty value) the base domain of a machine. Nothing is written until you confirm in {product}. Under this domain, a token that carries `service.address.add` adds addresses without confirmation."
@@ -3667,6 +3668,8 @@ lifetime_help = "A token lives 90 days at most: renew it before it expires, or r
 lifetime_days = "%d days"
 name_label = "Token name"
 name_help = "What recognises it in the list: “mcp-maison”, “watch script”."
+client_label = "Client"
+client_help = "Who will carry this token, and only them: “Claude Code on my laptop”."
 create = "Create a token"
 once = "Copy these lines now: the token will never be shown again."
 home = "A token serves a single client. For a local client (Claude Code on your workstation), paste it into that client's configuration, readable by your account only. For mcp-maison, it lives in its .env on the {product} machine, readable by root only. To rotate it: create a new one, replace it where it lives, revoke the old one."
@@ -4172,6 +4175,7 @@ verb_revoke_none = "No API token to revoke"
 verb_revoke_all = "Every API token revoked (%s)"
 verb_authorize = "Authorized"
 verb_deny = "Denied"
+verb_read = "Reads"
 verb_forget = "Forgotten"
 verb_rotate = "Encryption key rotated"
 verb_rotate_server_key = "Server key rotated"
@@ -4211,6 +4215,8 @@ verb_remove = "Removal"
 
 # The actions an API token asks for that cannot be undone: they wait for the operator.
 [verb_request]
+protected_by_sso = "the machine SSO"
+protected_by_password = "a password (user '%s')"
 too_many = "This token already has too many requests waiting: deal with them first."
 suspended = "The requests of this token are suspended: three were refused within an hour. Resume it to let it file again."
 expired = "This request expired: the token has to file it again."
@@ -4268,6 +4274,8 @@ detail_expiry = "Expiry"
 
 # The label of each field of a confirmable action's body, shown with its value.
 [verb_field]
+protected_address = "Protected address"
+protected_by = "Protected by"
 host = "Host"
 number = "Release number"
 model = "Model"

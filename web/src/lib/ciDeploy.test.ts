@@ -25,6 +25,7 @@ it("TestR_D8_8_TheBlockIsAbsentForAModelAndForAnUnmanagedService : seule une ima
 it("TestR_D8_4_TheCITokenRequestAsksForTheDeployVerbOnOneServiceForTheLongestLifetime : la demande de l'écran", () => {
   expect(ciTokenRequest("svc_1", "wiki", [7, 30, 90])).toEqual({
     name: "ci-wiki",
+    client: "ci-wiki",
     scope: "write",
     usage: "ci",
     verbs: ["service.deploy"],

@@ -118,6 +118,8 @@ type applyKey struct{}
 
 type verbRequestKey struct{}
 
+type mcpRequestKey struct{}
+
 // WithActor pose l'acteur dans le contexte : les composants le lisent sans
 // que la signature de chaque geste ait à le porter.
 func WithActor(ctx context.Context, actor Actor) context.Context {
@@ -152,5 +154,17 @@ func WithVerbRequest(ctx context.Context, requestID string) context.Context {
 
 func verbRequestFrom(ctx context.Context) string {
 	requestID, _ := ctx.Value(verbRequestKey{}).(string)
+	return requestID
+}
+
+// WithMCPRequest pose l'identifiant de requête que le point MCP du serveur a
+// donné à l'appel d'un jeton : chaque événement du geste le porte
+// (mcp_request_id, R-A4-18).
+func WithMCPRequest(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, mcpRequestKey{}, requestID)
+}
+
+func mcpRequestFrom(ctx context.Context) string {
+	requestID, _ := ctx.Value(mcpRequestKey{}).(string)
 	return requestID
 }

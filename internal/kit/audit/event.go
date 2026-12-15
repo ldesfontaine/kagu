@@ -262,6 +262,9 @@ const (
 	APITokenUpdate Action = "api_token.update" // #nosec G101 -- un nom, pas un secret.
 	// Un jeton qui a tenté un verbe qu'il ne porte pas.
 	APITokenDeny Action = "api_token.deny" // #nosec G101 -- un nom, pas un secret.
+	// Les lectures d'un jeton, comptées par heure : une ligne par (jeton,
+	// route, objet), jamais une par lecture (R-A4-18).
+	APITokenRead Action = "api_token.read" // #nosec G101 -- un nom, pas un secret.
 
 	SecretsForget Action = "secrets.forget" // #nosec G101 -- un nom, pas un secret.
 	// La clé de chiffrement changée, chaque secret rescellé ; la clé qui
@@ -393,7 +396,7 @@ func Actions() []Action {
 		SettingsUpdate,
 		AuthEnable, AuthDisable, AuthChangePassword, AuthResetPassword, AuthChangeMode, AuthSetupCodeIssue,
 		AuthTOTPEnable, AuthTOTPDisable, AuthTOTPReset, AuthUnlock, AuthCloseSession,
-		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny,
+		APITokenCreate, APITokenUpdate, APITokenRevoke, APITokenDeny, APITokenRead,
 		SecretsForget, SecretsRotate, SecretsRotateServerKey, SecretsFinishServerKey,
 		ActionOrder, ActionRefused, ActionRolledBack,
 		BackupKeyringCreate, BackupKeyringReplace, BackupDestinationCreate, BackupDestinationDelete,

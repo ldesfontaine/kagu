@@ -288,7 +288,7 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheRevertBound(t *testing.T) {
 	}
 	before := b.updateRuns(t)
 	for label, request := range requests {
-		request.Name, request.Scope = label, apitoken.ScopeWrite
+		request.Name, request.Client, request.Scope = label, "test", apitoken.ScopeWrite
 		bearer, _, err := b.server.apiTokens.Create(context.Background(), request)
 		if err != nil {
 			t.Fatal(err)

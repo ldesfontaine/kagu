@@ -74,11 +74,18 @@ func (r *Recorder) Record(ctx context.Context, event Event) {
 	// un geste ne peut pas les usurper.
 	delete(event.Details, "on_behalf_of")
 	delete(event.Details, "request_id")
+	delete(event.Details, "mcp_request_id")
 	if requestID := verbRequestFrom(ctx); requestID != "" {
 		if event.Details == nil {
 			event.Details = Details{}
 		}
 		event.Details["request_id"] = requestID
+	}
+	if requestID := mcpRequestFrom(ctx); requestID != "" {
+		if event.Details == nil {
+			event.Details = Details{}
+		}
+		event.Details["mcp_request_id"] = requestID
 	}
 	if event.Actor.OnBehalfOf != "" {
 		if event.Details == nil {

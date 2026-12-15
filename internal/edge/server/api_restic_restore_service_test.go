@@ -465,7 +465,7 @@ func (b *restoreServiceBench) startRefused(t *testing.T, token, when string) {
 // l'agent renomme puis efface (ARB-93).
 func TestR_VIE_5_NoGestureStartsTheServiceWhileItIsRestoredInPlace(t *testing.T) {
 	bench := readyRestoreServiceBench(t)
-	token, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "relanceur", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StartService}})
+	token, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "relanceur", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StartService}})
 	if err != nil {
 		t.Fatal(err)
 	}
