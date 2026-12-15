@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, it } from "vitest";
 
 import type { APIToken } from "../api/apiTokens";
@@ -53,6 +55,16 @@ it("le corps du déploiement se fabrique par jq, jamais par une chaîne collée"
   }
 });
 
+it("TestR_D8_10_TheLineAndTheScriptCarryTheLabel : le tag Git part dans label, par jq", () => {
+  for (const text of [deployLine(target), deployScript(target, t)]) {
+    expect(text).toContain('--arg l "$LABEL"');
+    expect(text).toContain("label: $l");
+  }
+  for (const example of ciExamples) {
+    expect(ciExample(example)).toMatch(/LABEL: (\$\{\{ github\.ref_name \}\}|\$CI_COMMIT_TAG)/);
+  }
+});
+
 it("un nom d'unité à apostrophe reste une seule valeur pour le shell", () => {
   expect(deployLine({ ...target, unit: "it's" })).toContain(`UNIT='it'\\''s'`);
 });
@@ -61,4 +73,19 @@ it("chaque exemple de job lance le script", () => {
   for (const example of ciExamples) {
     expect(ciExample(example)).toContain("sh deploy-kagu.sh");
   }
+});
+
+// Ce que le script exécute : sans commentaire ni message (ceux-ci passent par
+// le catalogue, la page les écrit en français).
+function executableLines(script: string): string[] {
+  return script
+    .split("\n")
+    .filter((line) => !line.startsWith("#") && !line.includes("echo "))
+    .map((line) => line.replace(/\s+#.*$/, "").trimEnd());
+}
+
+it("TestR_D8_10_ThePageHoldsTheScriptTheBlockGives : la page de la CI et le bloc disent la même chose", () => {
+  const page = readFileSync(new URL("../../../docs/deployer-depuis-la-ci.md", import.meta.url), "utf8");
+  const documented = /```sh\n(#!\/bin\/sh\n[\s\S]*?)\n```/.exec(page)?.[1] ?? "";
+  expect(executableLines(documented)).toEqual(executableLines(deployScript(target, t)));
 });

@@ -172,11 +172,12 @@ func init() {
 	// Déployer (D8, R-D8-1) : la déclaration telle quelle, ou après avoir changé
 	// la version et l'empreinte d'unités déjà déclarées (units). Un jeton envoie
 	// toujours l'empreinte (R-D8-3) et jamais une image ni une commande
-	// (R-D8-12). Le premier déploiement envoie docker.deploy, les suivants
-	// docker.update ; le registre nomme le genre d'un redéploiement, le plus
-	// courant. Il se défait par service.revert.
+	// (R-D8-12). label nomme la version (R-D8-10). Le premier déploiement
+	// envoie docker.deploy, les suivants docker.update ; le registre nomme le
+	// genre d'un redéploiement, le plus courant. Il se défait par
+	// service.revert.
 	Default.MustRegister(Verb{
-		ID: DeployService, Route: "POST /api/directory/services/{id}/actions/deploy", Params: []string{"id"}, Body: []string{"units"},
+		ID: DeployService, Route: "POST /api/directory/services/{id}/actions/deploy", Params: []string{"id"}, Body: []string{"units", "label"},
 		Target: TargetService, Label: "api_token.verb_service_deploy", Summary: "api_token.verb_service_deploy_text", Reverse: RevertService,
 		Level: 1, Token: true, VersionsOnly: true, Order: agentwire.KindDockerUpdate, Right: agentpolicy.CapabilityDockerUpdate, Audit: audit.ActionOrder,
 	})

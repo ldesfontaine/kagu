@@ -59,6 +59,7 @@ export function CIDeploy({ service, address }: { service: DeclaredServiceDetail;
             )}
             <KeyValue label={t("ci.token")} value={`${token.masked} · ${token.name}`} mono />
             <KeyValue label={t("ci.expires")} value={formatClock(token.expires_at)} mono />
+            <Note tone="neutral">{t("ci.label_hint")}</Note>
             <span className="field-label">{t("ci.line_title")}</span>
             <TokenBox lines value={deployLine(target)} />
             <span className="field-label">{t("ci.wait_title")}</span>
