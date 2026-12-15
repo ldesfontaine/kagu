@@ -97,6 +97,8 @@ func init() {
 		{ID: "service.delete_plan.read", Route: "GET /api/directory/services/{id}/delete-plan", Reason: closedGesture},
 		{ID: "service.links.read", Route: "GET /api/directory/services/{id}/links", Reason: unlisted},
 		{ID: "service.deploy_plan.read", Route: "GET /api/directory/services/{id}/deploy-plan", Reason: closedGesture},
+		// Ce que la mise à jour du modèle d'un service changerait (T11-14) : lecture de session comme le plan de déploiement.
+		{ID: "service.model_update.read", Route: "GET /api/directory/services/{id}/model-update", Reason: closedGesture},
 		// Deux lectures par POST (D5) : elles jugent un nom sans rien écrire.
 		{ID: "service.address.check", Route: "POST /api/directory/services/{id}/addresses/actions/check", Reason: unlisted},
 		{ID: "machine.base_domain.check", Route: "POST /api/machines/{id}/actions/check-base-domain", Reason: unlisted},
