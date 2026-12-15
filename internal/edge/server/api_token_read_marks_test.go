@@ -144,6 +144,7 @@ func TestR_GESTE_7_NoOpenReadingLetsTheWitnessThroughUnmarked(t *testing.T) {
 		"/api/machines/":           remoteID,
 		"/api/firewalls/":          bench.firewallID,
 		"/api/containers/":         bench.containerID,
+		"/api/actions/":            bench.runID,
 		"/api/directory/services/": firstIDOf(t, bench, "/api/directory/services", "services"),
 		"/api/jobs/":               firstIDOf(t, bench, "/api/jobs", "jobs"),
 		"/api/probes/":             firstIDOf(t, bench, "/api/probes", "probes"),

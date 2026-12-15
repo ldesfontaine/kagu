@@ -222,6 +222,7 @@ DELETE /api/auth/totp
 GET /api/audit
 GET /api/audit/forwarding
 GET /api/actions
+GET /api/actions/{id}
 GET /api/agents/server-key
 GET /api/backups
 GET /api/backups/overview

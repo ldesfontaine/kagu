@@ -209,6 +209,12 @@ func init() {
 			ThirdParty: texts(untrusted.CommandOutput, "runs[].output[].line", "runs[].reason"),
 			Rows:       []Rows{{Path: "runs[]", Machine: "machine_id", Service: "service_id"}},
 		},
+		// Un run seul : sa sortie et le détail de ses étapes sont écrits par
+		// l'agent (ARB-305). Le handler juge le run contre la portée (runInReach).
+		{
+			ID: "run.read", Route: "GET /api/actions/{id}", Token: true, Filter: FilterEnvironment, ByHandler: true,
+			ThirdParty: texts(untrusted.CommandOutput, "run.output[].line", "steps[].detail"),
+		},
 		{
 			ID: "agent.updates.read", Route: "GET /api/agent-updates", Token: true, Filter: FilterMachine,
 			ThirdParty: texts(untrusted.HostName, "machines[].version"),

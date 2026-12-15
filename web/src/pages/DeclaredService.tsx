@@ -16,7 +16,6 @@ import {
   useServiceFiles,
   useServiceReleases,
   useServiceVariables,
-  type DeclaredService,
   type DeclaredServiceDetail,
   type BoundObject,
   type ObservedUnit,
@@ -65,10 +64,12 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, filesSlug, logsSlug, memoryOf, serviceTabsOf, variablesSlug, versionsSlug } from "../lib/serviceSheet";
+import { interfaceAddress } from "../lib/ciDeploy";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, filesSlug, logsSlug, memoryOf, serviceTabsOf, showsCIDeploy, showsDeploy, variablesSlug, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { PublicURLSettle } from "./services/PublicURLSettle";
 import { AddFile } from "./services/AddFile";
+import { CIDeploy } from "./services/CIDeploy";
 import { FilesTab } from "./services/FilesTab";
 import { VariablesTab } from "./services/VariablesTab";
 import { formatBytes } from "../lib/units";
@@ -350,6 +351,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <ServiceLinks serviceID={service.id} />
         <BindingsCard links={service.links} />
         {showsDeploy(service) && <DeployCard serviceID={service.id} serviceName={service.name} />}
+        {showsCIDeploy(service) && <CIDeploy service={service} address={interfaceAddress()} />}
       </div>
       <aside className="service-aside">
         <Card>
@@ -426,12 +428,6 @@ function ServiceHealthCard({ serviceID }: { serviceID: string }) {
   const diagnosis = useServiceDiagnosis(serviceID).data;
   const now = useNow(60_000);
   return diagnosis === null ? null : <ServiceHealth document={diagnosis} now={now} />;
-}
-
-// « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son
-// bouton est « Prendre en main » ; « Compose à vous » n'a pas cette carte.
-function showsDeploy(service: DeclaredService): boolean {
-  return service.mark === "" && service.origin === "compose";
 }
 
 // Un binaire sans port : le relevé systemd ne dit pas où il écoute. Le lien

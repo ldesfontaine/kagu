@@ -58,6 +58,7 @@ var responseTypes = map[string]reflect.Type{
 	"alert.channels.list":      reflect.TypeFor[channelsResponse](),
 	"audit.read":               reflect.TypeFor[auditResponse](),
 	"actions.list":             reflect.TypeFor[actionsResponse](),
+	"run.read":                 reflect.TypeFor[runStateJSON](),
 	"agent.updates.read":       reflect.TypeFor[agentUpdatePlanJSON](),
 	"backup.overview.read":     reflect.TypeFor[backupOverviewJSON](),
 	"backup.runs.list":         reflect.TypeFor[backupRunsJSON](),
