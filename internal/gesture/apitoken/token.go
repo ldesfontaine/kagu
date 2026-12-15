@@ -76,6 +76,9 @@ type Token struct {
 	Verbs []string
 	// Jusqu'où ces verbes portent : partout (zéro valeur), ou des listes.
 	Reach Reach
+	// L'instant où les demandes du jeton ont été suspendues (trois refus en
+	// une heure, R-G2-9) ; zéro tant qu'il peut en déposer.
+	RequestsSuspendedAt time.Time
 }
 
 // CanDo dit si le jeton porte ce verbe. Seule une portée write en porte.

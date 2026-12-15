@@ -129,8 +129,8 @@ func TestUnavailable_RefusesTheWholeHeaderOnOneBadItem(t *testing.T) {
 }
 
 func TestUnavailableReasons_AreTheClosedListTheAgentJudgesWith(t *testing.T) {
-	if len(UnavailableReasons()) != 13 {
-		t.Fatalf("thirteen reasons, got %v", UnavailableReasons())
+	if len(UnavailableReasons()) != 14 {
+		t.Fatalf("fourteen reasons, got %v", UnavailableReasons())
 	}
 	// Les droits qui écrivent, dans l'ordre des droits ; une liste écrite : un
 	// droit ajouté plus tard (probe.lan, ssh.keys) n'y entre pas tout seul.

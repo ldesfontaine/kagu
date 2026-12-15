@@ -12,6 +12,7 @@ const addressRequest: VerbRequest = {
   object: { id: "svc_1", name: "wiki" },
   token_name: "agent",
   on_behalf_of: "",
+  erases: false,
   body: { host: "x.autre-domaine.example.org", path: "/" },
   fields: [],
   declaration: null, adds: null,

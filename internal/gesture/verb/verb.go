@@ -68,6 +68,9 @@ type Verb struct {
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
 	Into Target
+	// Erases : le geste retire ou supprime ce qu'il vise ; la demande d'un
+	// jeton qui l'appelle a sa couleur à l'écran de l'opérateur.
+	Erases bool
 	// Egress dit que le verbe fait partir du serveur une requête vers une
 	// destination que le jeton ne choisit pas : un dépôt déjà déclaré
 	// (R-A4-20).

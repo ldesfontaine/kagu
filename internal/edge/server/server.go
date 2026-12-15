@@ -952,3 +952,12 @@ func (s *Server) now() time.Time {
 func (s *Server) language(ctx context.Context) (lang.Code, error) {
 	return s.settings.Language(ctx)
 }
+
+// catalogFor rend le catalogue de la langue de l'interface.
+func (s *Server) catalogFor(ctx context.Context) (lang.Catalog, error) {
+	code, err := s.language(ctx)
+	if err != nil {
+		return lang.Catalog{}, err
+	}
+	return s.catalogs.For(code), nil
+}

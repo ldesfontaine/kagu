@@ -200,6 +200,7 @@ POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
 DELETE /api/settings/api-tokens
 DELETE /api/settings/api-tokens/{id}
+POST /api/settings/api-tokens/{id}/actions/resume-requests
 GET /api/settings/mcp
 GET /api/settings/thresholds
 PUT /api/settings/thresholds/{resource}

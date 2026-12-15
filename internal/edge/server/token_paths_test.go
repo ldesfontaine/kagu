@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/view/diagnosis"
 )
 
@@ -115,12 +116,17 @@ func jsonFieldNamed(kind reflect.Type, name string) (reflect.StructField, bool) 
 	return reflect.StructField{}, false
 }
 
-// isText dit si le type est un texte, ou une liste de textes.
+// isText dit si le type est un texte, ou une liste de textes. Un texte que le
+// document marque lui-même (le dossier de diagnostic, R-G1-4) en est un : le
+// chemin le nomme, et l'encodeur n'a plus rien à y marquer.
 func isText(kind reflect.Type) bool {
 	if kind.Kind() == reflect.Slice {
 		kind = kind.Elem()
 	}
-	return kind.Kind() == reflect.String
+	for kind.Kind() == reflect.Pointer {
+		kind = kind.Elem()
+	}
+	return kind.Kind() == reflect.String || kind == reflect.TypeFor[untrusted.Text]()
 }
 
 // R-A4-15 : chaque chemin de champ de tiers d'une lecture ouverte aux jetons
@@ -150,8 +156,11 @@ func TestR_A4_15_EveryDeclaredPathNamesATextOfItsResponse(t *testing.T) {
 	}
 }
 
-// checkCondition vérifie que « clé=valeur » lit un texte : de l'objet qui
-// porte le champ, ou de la racine quand la clé commence par « / ».
+// checkCondition vérifie que « clé=valeur » lit une chaîne nue : un mot que
+// Kagu a écrit (état, genre, source), jamais un texte de tiers ni un texte
+// déjà marqué (satisfies ne lit qu'une chaîne, et un texte de tiers qui
+// décide s'il est marqué serait un oracle). Elle se lit sur l'objet qui porte
+// le champ, ou sur la racine quand la clé commence par « / ».
 func checkCondition(t *testing.T, id string, response reflect.Type, field verb.ThirdPartyField) {
 	t.Helper()
 	key, _, _ := strings.Cut(field.Where, "=")
@@ -169,7 +178,7 @@ func checkCondition(t *testing.T, id string, response reflect.Type, field verb.T
 		return
 	}
 	found, ok := typeAtPath(owner, []string{key})
-	if !ok || !isText(found) {
+	if !ok || found.Kind() != reflect.String {
 		t.Errorf("%s : la condition %q de %q ne lit aucun texte voisin", id, field.Where, field.Path)
 	}
 }

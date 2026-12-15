@@ -80,6 +80,8 @@ type upgradePaths struct {
 	// gate est la copie de la porte root (gate_install.go) : upgrade la
 	// recopie par le même chemin signé que « agent grant ».
 	gate copyHost
+	// system retire la porte vzdump provisoire (R-A5-9) ; un test donne le sien.
+	system agent.System
 }
 
 func systemUpgradePaths() upgradePaths {
@@ -87,7 +89,7 @@ func systemUpgradePaths() upgradePaths {
 		stateFile: brand.UpgradeStateFile, failedFile: brand.UpgradeFailedFile, lockFile: brand.UpgradeLockPath, stagingDir: brand.UpgradeStateDir,
 		setupStateFile: brand.SetupStateFile, configFile: brand.ConfigPath, binary: brand.InstalledBinary,
 		previous: brand.PreviousBinary, unitDir: filepath.Dir(machine.ServerUnitFile), guardPath: brand.AgentGuardPath,
-		agentStateDir: brand.AgentStateDir, policyDir: brand.AgentPolicyDir, gate: newCopyHost(""),
+		agentStateDir: brand.AgentStateDir, policyDir: brand.AgentPolicyDir, gate: newCopyHost(""), system: agent.HostSystem{},
 	}
 }
 

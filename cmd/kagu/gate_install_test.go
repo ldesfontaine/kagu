@@ -505,7 +505,7 @@ func TestR_A5_12_GateUpdateWithoutTerminalWritesNothing(t *testing.T) {
 	var out bytes.Buffer
 	run := func(b *gateBench, terminal terminalOpener, euid int, args ...string) error {
 		out.Reset()
-		command := policyCommand{out: &out, openTerminal: terminal, euid: euid}
+		command := policyCommand{out: &out, openTerminal: terminal, euid: euid, system: &quietSystem{}}
 		return runAgentGate(append([]string{gateUpdateVerb}, args...), command, b.host)
 	}
 	newBench := func(t *testing.T) (*gateBench, string) {
@@ -662,7 +662,7 @@ func TestR_B2_10_ACopySignedByTheBackupKeyRetiresTheCurrentKeyForRoot(t *testing
 	other := newBench(t)
 	folder := other.publish("v0.0.2", backupPrivate)
 	var out bytes.Buffer
-	command := policyCommand{out: &out, openTerminal: terminalAnswering("n\n"), euid: 0}
+	command := policyCommand{out: &out, openTerminal: terminalAnswering("n\n"), euid: 0, system: &quietSystem{}}
 	_ = runAgentGate([]string{gateUpdateVerb, "--from", folder}, command, other.host)
 	want := testCatalog(t).Format("agent.gate_update_retires", other.public)
 	if !strings.Contains(out.String(), want) {

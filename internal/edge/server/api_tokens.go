@@ -741,6 +741,8 @@ type apiTokenJSON struct {
 	Guests       []int    `json:"guests"`
 	Environments []string `json:"environments"`
 	Services     []string `json:"services"`
+	// Quand les demandes du jeton ont été suspendues (R-G2-9) ; null sinon.
+	RequestsSuspendedAt *time.Time `json:"requests_suspended_at"`
 }
 
 // Une machine que la liste à cocher offre.
@@ -845,6 +847,7 @@ func apiTokenToJSON(token apitoken.Token) apiTokenJSON {
 		NarrowedAt: httpx.TimeOrNil(token.NarrowedAt),
 		Verbs:      orEmpty(token.Verbs), Machines: reach.Machines, Guests: reach.Guests,
 		Environments: reach.Environments, Services: reach.Services,
+		RequestsSuspendedAt: httpx.TimeOrNil(token.RequestsSuspendedAt),
 	}
 }
 

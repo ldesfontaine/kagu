@@ -28,6 +28,7 @@ type VerbRequestService interface {
 	ListPending(ctx context.Context) ([]verbrequest.Request, error)
 	Confirm(ctx context.Context, id string, offered func(verb string) bool, holds func(verbrequest.Request) (bool, error)) (verbrequest.Request, error)
 	Reject(ctx context.Context, id string) (verbrequest.Request, error)
+	Resume(ctx context.Context, tokenID string) error
 }
 
 // Le plus long segment de chemin qu'une demande garde : un identifiant
@@ -312,6 +313,8 @@ type verbRequestJSON struct {
 	Object     verbRequestObjectJSON `json:"object"`
 	TokenName  string                `json:"token_name"`
 	OnBehalfOf string                `json:"on_behalf_of"`
+	// Le verbe efface ce qu'il vise (registre) : la demande a sa couleur.
+	Erases bool `json:"erases"`
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
 	Body json.RawMessage `json:"body"`
@@ -341,9 +344,16 @@ func verbRequestToJSON(request verbrequest.Request) verbRequestJSON {
 	}
 	return verbRequestJSON{
 		ID: request.ID, Verb: request.Verb, Object: verbRequestObjectJSON{ID: request.ObjectID(), Name: request.ObjectName},
-		TokenName: request.TokenName, OnBehalfOf: request.OnBehalfOf, Body: body,
+		TokenName: request.TokenName, OnBehalfOf: request.OnBehalfOf, Body: body, Erases: erasesOf(request.Verb),
 		CreatedAt: request.CreatedAt.UTC(), ExpiresAt: request.ExpiresAt.UTC(),
 	}
+}
+
+// erasesOf dit si le verbe efface ce qu'il vise ; faux pour un verbe que le
+// registre ne connaît plus.
+func erasesOf(verbID string) bool {
+	offered, known := verb.Default.Lookup(verbID)
+	return known && offered.Erases
 }
 
 // requestFields rend les champs du corps d'une demande, dans l'ordre du
@@ -445,6 +455,12 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rejectVerbRequest(w http.ResponseWriter, r *http.Request) {
 	_, err := s.verbRequests.Reject(r.Context(), r.PathValue("id"))
 	s.finishAPIAction(w, r, err, verbrequest.ErrNotFound)
+}
+
+// resumeVerbRequests relance un jeton dont les demandes sont suspendues
+// (« Relancer ») : il peut redéposer.
+func (s *Server) resumeVerbRequests(w http.ResponseWriter, r *http.Request) {
+	s.finishAPIAction(w, r, s.verbRequests.Resume(r.Context(), r.PathValue("id")), verbrequest.ErrNotFound)
 }
 
 // confirmVerbRequest confirme la demande puis la rejoue sous le jeton qui l'a

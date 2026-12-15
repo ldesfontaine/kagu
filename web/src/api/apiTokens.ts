@@ -32,6 +32,8 @@ export interface APIToken {
   // Toujours une date : aucun jeton n'est sans échéance.
   expires_at: string;
   last_used_at: string | null;
+  // Quand ses demandes ont été suspendues (trois refus en une heure) ; nul sinon.
+  requests_suspended_at: string | null;
   // L'instant où la mise à jour a resserré ce jeton (échéance, machines) ;
   // nul pour un jeton qu'elle n'a pas touché.
   narrowed_at: string | null;
@@ -139,6 +141,11 @@ export async function createAPIToken(body: APITokenRequest): Promise<APITokenRes
 
 export async function deleteAPIToken(id: string): Promise<void> {
   return api.send(route("DELETE /api/settings/api-tokens/{id}", { id }));
+}
+
+// « Relancer » : le jeton peut de nouveau déposer des demandes.
+export async function resumeAPITokenRequests(id: string): Promise<void> {
+  return api.send(route("POST /api/settings/api-tokens/{id}/actions/resume-requests", { id }));
 }
 
 // Révoque tous les jetons d'un coup ; rend leur nombre.

@@ -38,6 +38,7 @@ function token(over: Partial<APIToken>): APIToken {
     expires_at: "2027-01-26T10:00:00Z",
     last_used_at: null,
     narrowed_at: null,
+    requests_suspended_at: null,
     ...over,
   };
 }
@@ -223,4 +224,12 @@ test("un jeton resserré par la mise à jour le dit, un autre non", () => {
 test("« Tout révoquer » ne se montre qu'avec au moins un jeton", () => {
   expect(renderToStaticMarkup(<APITokensBlock state={state([])} reload={() => {}} />)).not.toContain("api_token.revoke_all");
   expect(renderToStaticMarkup(<APITokensBlock state={state([token({})])} reload={() => {}} />)).toContain("api_token.revoke_all");
+});
+
+test("un jeton aux demandes suspendues le dit et offre « Relancer » ; un autre non", () => {
+  const markup = renderToStaticMarkup(
+    <APITokensBlock state={state([token({ id: "s", name: "bavard", requests_suspended_at: "2026-10-28T10:30:00Z" }), token({ id: "o", name: "calme" })])} reload={() => {}} />,
+  );
+  expect(markup.match(/api_token\.requests_suspended/g)).toHaveLength(1);
+  expect(markup.match(/api_token\.requests_resume/g)).toHaveLength(1);
 });

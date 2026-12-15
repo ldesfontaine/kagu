@@ -62,6 +62,11 @@ func init() {
 			Reason: access, Audit: audit.APITokenRevoke,
 		},
 		{
+			ID: "api_token.requests.resume", Route: "POST /api/settings/api-tokens/{id}/actions/resume-requests", Body: []string{},
+			Label: "api_token.verb_api_token_requests_resume", Summary: "api_token.verb_api_token_requests_resume_text",
+			Reason: access, Audit: audit.VerbResume,
+		},
+		{
 			ID: "api_token.revoke_all", Route: "DELETE /api/settings/api-tokens", Body: []string{},
 			Label: "api_token.verb_api_token_revoke_all", Summary: "api_token.verb_api_token_revoke_all_text",
 			Reason: access, Audit: audit.APITokenRevoke,

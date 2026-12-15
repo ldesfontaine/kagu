@@ -123,6 +123,63 @@ func (db *DB) PurgeVerbRequests(ctx context.Context, before time.Time) error {
 	return nil
 }
 
+func (db *DB) VerbRequestsSuspended(ctx context.Context, tokenID string) (bool, error) {
+	var suspendedAt sql.NullInt64
+	err := db.sql.QueryRowContext(ctx, `SELECT requests_suspended_at FROM api_tokens WHERE id = ?`, tokenID).Scan(&suspendedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read verb requests suspension: %w", err)
+	}
+	return suspendedAt.Valid, nil
+}
+
+// NoteVerbRequestRefusal compte le refus et suspend le jeton dans le même
+// tenant : deux refus simultanés ne laissent pas passer le troisième.
+func (db *DB) NoteVerbRequestRefusal(ctx context.Context, tokenID string, at, since time.Time, limit int) (bool, error) {
+	var suspended bool
+	err := db.inTx(ctx, "note verb request refusal", func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM verb_request_refusals WHERE token_id = ? AND refused_at <= ?`, tokenID, since.Unix()); err != nil {
+			return fmt.Errorf("forget old verb request refusals: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO verb_request_refusals (token_id, refused_at) VALUES (?, ?)`, tokenID, at.Unix()); err != nil {
+			return fmt.Errorf("insert verb request refusal: %w", err)
+		}
+		var refusals int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM verb_request_refusals WHERE token_id = ?`, tokenID).Scan(&refusals); err != nil {
+			return fmt.Errorf("count verb request refusals: %w", err)
+		}
+		if refusals < limit {
+			return nil
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE api_tokens SET requests_suspended_at = ? WHERE id = ? AND requests_suspended_at IS NULL`, at.Unix(), tokenID)
+		if err != nil {
+			return fmt.Errorf("suspend verb requests: %w", err)
+		}
+		changed, err := result.RowsAffected()
+		suspended = changed > 0
+		return err
+	})
+	return suspended, err
+}
+
+func (db *DB) ResumeVerbRequests(ctx context.Context, tokenID string) error {
+	return db.inTx(ctx, "resume verb requests", func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE api_tokens SET requests_suspended_at = NULL WHERE id = ?`, tokenID)
+		if err != nil {
+			return fmt.Errorf("resume verb requests: %w", err)
+		}
+		if err := notFoundIfNoRow(result, verbrequest.ErrNotFound); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM verb_request_refusals WHERE token_id = ?`, tokenID); err != nil {
+			return fmt.Errorf("forget verb request refusals: %w", err)
+		}
+		return nil
+	})
+}
+
 func queryVerbRequest(row *sql.Row) (verbrequest.Request, error) {
 	request, err := scanVerbRequest(row)
 	if errors.Is(err, sql.ErrNoRows) {
