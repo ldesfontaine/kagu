@@ -68,6 +68,10 @@ type Verb struct {
 	// range un service dans un environnement) ; vide sinon. Une portée juge
 	// le départ, Target, et l'arrivée.
 	Into Target
+	// Egress dit que le verbe fait partir du serveur une requête vers une
+	// destination que le jeton ne choisit pas : un dépôt déjà déclaré
+	// (R-A4-20).
+	Egress bool
 }
 
 // Field est un champ du corps d'un verbe avec son libellé, une clé de
@@ -134,6 +138,9 @@ const (
 // (internal/domain/directory, JudgeAddress) avant de déposer la demande d'un
 // jeton.
 const AddServiceAddress = "service.address.add"
+
+// RemoveServiceAddress retire une adresse d'un service ; il défait l'ajout.
+const RemoveServiceAddress = "service.address.remove"
 
 // RestoreResticBackup restaure à côté de l'original, ou à l'essai (trial) :
 // niveau 2. La restauration en place est un autre verbe

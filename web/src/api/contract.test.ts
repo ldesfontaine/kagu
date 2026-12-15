@@ -1029,6 +1029,7 @@ const apiTokens = shape<APITokensState>("APITokensState", {
   tokens: shape("APIToken", {
     id: value,
     name: value,
+    client: value,
     masked: value,
     scope: value,
     usage: value,

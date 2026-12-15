@@ -129,6 +129,7 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
               <tr key={token.id}>
                 <td>
                   {token.name} <span className="mono secondary">{token.masked}</span>
+                  <div className="secondary">{token.client}</div>
                 </td>
                 <td className="secondary">
                   {scopeLabel(t, token, labelOfVerb)}
@@ -180,6 +181,9 @@ export function APITokensBlock({ state, reload }: { state: APITokensState; reloa
           </SettingBlock>
           <SettingRow label={t("api_token.name_label")} description={t("api_token.name_help")} htmlFor="api-token-name" width="medium">
             <Input id="api-token-name" type="text" value={values.name} onChange={(event) => change("name", event.target.value)} maxLength={80} autoComplete="off" required />
+          </SettingRow>
+          <SettingRow label={t("api_token.client_label")} description={t("api_token.client_help")} htmlFor="api-token-client" width="medium">
+            <Input id="api-token-client" type="text" value={values.client} onChange={(event) => change("client", event.target.value)} maxLength={64} autoComplete="off" required />
           </SettingRow>
           <SettingRow label={t("api_token.scope_label")} description={t("api_token.scope_help")} htmlFor="api-token-scope">
             <Select

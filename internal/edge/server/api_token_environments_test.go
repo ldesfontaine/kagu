@@ -53,7 +53,7 @@ func newEnvironmentBench(t *testing.T) environmentBench {
 
 func (b environmentBench) issue(t *testing.T, name string, reach apitoken.Reach, verbs ...string) string {
 	t.Helper()
-	bearer, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	bearer, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 	attempts := 0
 	create := func(scope apitoken.Scope, reach apitoken.Reach) error {
 		attempts++
-		_, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "essai " + strconv.Itoa(attempts), Scope: scope, Reach: reach})
+		_, _, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "essai " + strconv.Itoa(attempts), Scope: scope, Reach: reach})
 		return err
 	}
 	baseService := bench.createService(t, directory.ServiceDefinition{
@@ -231,7 +231,7 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 	}
 	// Par l'API : la clé du refus est celle du catalogue.
 	got := callAPI(bench.Server, http.MethodPost, "/api/settings/api-tokens", map[string]any{
-		"name": "socle", "scope": "write", "verbs": []string{verb.StopService}, "environments": []string{bench.base},
+		"client": "test", "name": "socle", "scope": "write", "verbs": []string{verb.StopService}, "environments": []string{bench.base},
 	})
 	if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "api_token.socle_out_of_reach" {
 		t.Errorf("the base in a reach: %d %s", got.Code, got.Body.String())
@@ -243,7 +243,7 @@ func TestR_A4_5_TheReachIsJudgedAtCreation(t *testing.T) {
 func TestR_A4_5_TheLifetimeIsRequiredAndAtMostNinetyDays(t *testing.T) {
 	server := newTestServer(t)
 	for _, days := range []int{0, 365, 14, -1, 91} {
-		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Name: "refus", ExpiresInDays: &days})
+		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Client: "test", Name: "refus", ExpiresInDays: &days})
 		if got.Code != http.StatusUnprocessableEntity || errorCode(t, got) != "api_token.lifetime_invalid" {
 			t.Errorf("%d jours : %d %s", days, got.Code, got.Body.String())
 		}
@@ -255,7 +255,7 @@ func TestR_A4_5_TheLifetimeIsRequiredAndAtMostNinetyDays(t *testing.T) {
 	}
 	for _, days := range listed.Lifetimes.Days {
 		var created apiTokenCreated
-		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Name: "ok-" + time.Duration(days).String(), ExpiresInDays: &days})
+		got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Client: "test", Name: "ok-" + time.Duration(days).String(), ExpiresInDays: &days})
 		decodeAPI(t, got, &created)
 		if got.Code != http.StatusCreated || created.Item.ExpiresAt.IsZero() || created.Item.ExpiresAt.After(time.Now().Add(91*24*time.Hour)) {
 			t.Errorf("%d jours : %d %+v", days, got.Code, created.Item)
@@ -268,7 +268,7 @@ func TestR_A4_5_TheLifetimeIsRequiredAndAtMostNinetyDays(t *testing.T) {
 // et le verbe n'est pas dans sa liste.
 func TestR_A4_6_ANewVerbIsCarriedByNoExistingToken(t *testing.T) {
 	server := newTestServer(t)
-	bearer, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "avant", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService}})
+	bearer, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "avant", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestR_GESTE_2_ATokenHasAReachVerbsAndAnExpiryOfNinetyDaysAtMost(t *testing.
 		OnlyServices: true, Services: []string{bench.wiki},
 	}
 	bearer, created, err := bench.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "ci", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService, verb.StartService}, Reach: reach,
+		Client: "test", Name: "ci", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService, verb.StartService}, Reach: reach,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -345,7 +345,7 @@ func TestR_GESTE_2_ATokenHasAReachVerbsAndAnExpiryOfNinetyDaysAtMost(t *testing.
 // remet à « tout » ce que la requête ne nomme pas.
 func TestSetReach_JudgesEnvironmentsAndServicesLikeTheCreation(t *testing.T) {
 	bench := newEnvironmentBench(t)
-	_, token, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Name: "ci", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService}})
+	_, token, err := bench.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "ci", Scope: apitoken.ScopeWrite, Verbs: []string{verb.StopService}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -459,7 +459,7 @@ func TestR_E2_5_TheGesturesAreLevelThreeInTheRegistryAndNoTokenVerbHasThem(t *te
 			t.Errorf("%s est ouvert aux jetons", offered.ID)
 		}
 	}
-	if _, _, err := newTestServer(t).apiTokens.Create(context.Background(), apitoken.Request{Name: "essai", Scope: apitoken.ScopeWrite, Verbs: []string{"exposure.port.expect"}}); err == nil {
+	if _, _, err := newTestServer(t).apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "essai", Scope: apitoken.ScopeWrite, Verbs: []string{"exposure.port.expect"}}); err == nil {
 		t.Error("un jeton a reçu exposure.port.expect")
 	}
 }

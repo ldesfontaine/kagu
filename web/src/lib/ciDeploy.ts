@@ -21,6 +21,8 @@ export function interfaceAddress(): string {
 export function ciTokenRequest(serviceID: string, serviceName: string, lifetimeDays: readonly number[]): APITokenRequest {
   return {
     name: `ci-${serviceName}`,
+    // La CI est le client de ce jeton.
+    client: `ci-${serviceName}`,
     scope: "write",
     usage: "ci",
     verbs: [deployServiceVerb],

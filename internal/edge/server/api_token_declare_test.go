@@ -306,7 +306,7 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 	}
 	redefinition := b.redefinitions()["another repository"]
 	for label, request := range requests {
-		request.Name, request.Scope = label, apitoken.ScopeWrite
+		request.Name, request.Client, request.Scope = label, "test", apitoken.ScopeWrite
 		bearer, _, err := b.apiTokens.Create(context.Background(), request)
 		if err != nil {
 			t.Fatal(err)
@@ -328,7 +328,7 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *testing.T) {
 	b := newDeclareBench(t)
 	limited, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeclareService},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeclareService},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {

@@ -77,6 +77,8 @@ func closedKeyLists() []composedKeys {
 		// R-A4-7 : le repli d'une demande à confirmer libelle chaque champ du
 		// corps de tout verbe qui peut déposer une demande (niveau 2 ou borné), ouvert aux jetons.
 		{prefix: verb.FieldLabelKey(""), values: confirmedBodyFields()},
+		// R-G2-5 : GET /api/gestures libelle chaque lecture qui n'a pas sa case.
+		{prefix: verb.ReadingLabelKey(""), values: readingsWithoutBox()},
 		{prefix: "probe.status_", values: names(probe.Statuses())},
 		{prefix: "probe.kind_", values: names(probe.Kinds())},
 		{prefix: "probe.outcome_", values: names(probe.Outcomes())},
@@ -291,6 +293,18 @@ func allModuleNames() []string {
 
 // confirmedBodyFields rend, sans doublon, les champs du corps des verbes
 // qu'un jeton ne fait qu'après confirmation.
+// readingsWithoutBox rend, de chaque lecture sans case, la fin de la clé de
+// son libellé.
+func readingsWithoutBox() []string {
+	var ends []string
+	for _, reading := range verb.Default.Readings() {
+		if reading.Label == "" {
+			ends = append(ends, strings.TrimPrefix(reading.LabelKey(), verb.ReadingLabelKey("")))
+		}
+	}
+	return ends
+}
+
 func confirmedBodyFields() []string {
 	var fields []string
 	for _, offered := range verb.Default.All() {
