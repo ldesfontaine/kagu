@@ -1,9 +1,10 @@
 import { useResource, type Resource } from "../hooks/useResource";
-import { segment } from "./client";
+import { api, segment } from "./client";
+import { route } from "./routes";
 import type { SSHReport } from "./sshkeys";
 
-// Ce qui écoute sur une machine et les clés qui ouvrent ses comptes, en
-// lecture seule. Sujet du direct : « machines », que topicsOf devine du chemin.
+// Ce qui écoute sur une machine et les clés qui ouvrent ses comptes ; les
+// trois gestes de niveau 3 (R-E2-5) en bas. Sujet du direct : « machines », que topicsOf devine du chemin.
 
 export type PortReach = "loopback" | "any" | "address";
 
@@ -44,4 +45,33 @@ export interface MachineExposure {
 
 export function useMachineExposure(machineID: string): Resource<MachineExposure> {
   return useResource<MachineExposure>(() => `/api/machines/${segment(machineID)}/exposure`);
+}
+
+// « C'est attendu » : le port n'est plus signalé ; la note est facultative.
+export async function markPortExpected(machineID: string, port: number, protocol: ListeningPort["protocol"], note: string): Promise<void> {
+  return api.send(
+    route("PUT /api/machines/{id}/expected-ports/{proto}/{port}", {
+      id: machineID,
+      proto: protocol,
+      port: String(port),
+    }),
+    { note },
+  );
+}
+
+// « Plus attendu » : le port est de nouveau signalé.
+export async function unmarkPortExpected(machineID: string, port: number, protocol: ListeningPort["protocol"]): Promise<void> {
+  return api.send(
+    route("DELETE /api/machines/{id}/expected-ports/{proto}/{port}", {
+      id: machineID,
+      proto: protocol,
+      port: String(port),
+    }),
+  );
+}
+
+// « Tout marquer attendu » : la requête nomme ce que l'écran a montré
+// (« 9100/tcp », des empreintes) ; le serveur ne marque que cela.
+export async function acceptAllExposure(machineID: string, note: string, ports: string[], fingerprints: string[]): Promise<void> {
+  return api.send(route("POST /api/machines/{id}/exposure/accept-all", { id: machineID }), { note, ports, fingerprints });
 }

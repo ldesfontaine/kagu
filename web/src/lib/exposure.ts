@@ -44,3 +44,19 @@ export function unreadableReason(t: Translate, account: SSHAccount, agent: Accou
   }
   return stateSentence(t, account.state, describeAccount(agent));
 }
+
+// Le nom d'un port pour le serveur : « 9100/tcp » (R-E2-4).
+export function portName(port: Pick<ListeningPort, "port" | "protocol">): string {
+  return `${port.port}/${port.protocol}`;
+}
+
+// Ce que « Tout marquer attendu » montre et nomme : les ports que rien
+// n'explique, et les empreintes lisibles non reconnues, chacune une fois.
+export function unexplainedPortNames(ports: ListeningPort[]): string[] {
+  return [...new Set(ports.filter(isUnexplained).map(portName))];
+}
+
+export function unrecognisedFingerprints(accounts: SSHAccount[]): string[] {
+  const fingerprints = accounts.flatMap((account) => account.keys.filter((key) => !key.recognized).map((key) => key.fingerprint));
+  return [...new Set(fingerprints)];
+}
