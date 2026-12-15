@@ -23,7 +23,7 @@ const service: ServiceDiagnosis = {
   orders: { state: "observed", runs: [] },
   version: { state: "not_observed", settled_at: null },
   health: { state: "not_observed", units: [] },
-  logs: { state: "observed", captures: [{ unit: marked("container_name", "app"), reason: "x", captured_at: at, lines: [marked("container_log", "\u001b[31mboom\u001b[0m"), marked("container_log", "<a href=x>y</a>")], truncated: false, masking: "agent" }] },
+  logs: { state: "observed", captures: [{ unit: marked("container_name", "app"), reason: "x", captured_at: at, lines: [marked("container_log", "\u001b[31mboom\u001b[0m"), marked("container_log", "<a href=x>y</a>")], truncated: false, masking: "agent", stripped: false }] },
   variables_missing: { state: "observed", names: ["DATABASE_URL"] },
   address: { state: "not_observed" },
   backup: { state: "not_observed" },

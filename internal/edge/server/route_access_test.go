@@ -35,7 +35,7 @@ func TestR_SECU_LISTE_1_AccessRulesLiveInRouteAccess(t *testing.T) {
 		return names
 	}
 	access, tree, middleware := declaredIn("route_access.go"), declaredIn("routes.go"), declaredIn("auth_middleware.go")
-	for _, name := range []string{"tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority", "mux", "verbHandler", "isOperatorStreamRoute"} {
+	for _, name := range []string{"tokenAccessOf", "isBeforeSignInRoute", "grantsAuthority", "mux", "verbHandler", "isOperatorStreamRoute", "guardedByOrigin"} {
 		if !access[name] {
 			t.Errorf("%s doit vivre dans route_access.go", name)
 		}
@@ -52,14 +52,19 @@ func TestR_SECU_LISTE_1_AccessRulesLiveInRouteAccess(t *testing.T) {
 func TestR_SECU_LISTE_1_OperatorStreamRoutesAreFrozen(t *testing.T) {
 	var got []string
 	for _, route := range newTestServer(t).routes() {
-		if isOperatorStreamRoute(route.method, route.pattern) {
+		if guardedByOrigin(route.method, route.pattern) {
 			got = append(got, route.method+" "+route.pattern)
 		}
 	}
 	slices.Sort(got)
 	want := []string{
+		anyMethod + " /mcp",
+		anyMethod + " /mcp/",
+		"DELETE /mcp",
 		"GET /api/containers/{id}/logs/stream",
 		"GET /api/events",
+		"GET /mcp",
+		"POST /mcp",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("routes gardées par l'origine du flux = %v, attendu %v", got, want)

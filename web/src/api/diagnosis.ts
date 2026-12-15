@@ -72,6 +72,7 @@ export interface DiagnosisCapture {
   lines: MarkedText[];
   truncated: boolean;
   masking: string;
+  stripped: boolean;
 }
 
 // Une étape cochée du dossier : le détail est le texte de l'agent, marqué.

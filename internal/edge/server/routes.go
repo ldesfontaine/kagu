@@ -307,6 +307,11 @@ func (s *Server) routes() []route {
 		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/restore", s.restoreResticBackup},
 		{"POST", "/api/machines/{id}/restic-backups/{backup}/actions/restore-in-place", s.restoreResticBackupInPlace},
 		{"GET", "/api/machines/{id}/restic-backups/{backup}/restorations/{subject}", s.resticRestoreSteps},
+		{"POST", mcpPattern, s.serveMCP},
+		{"GET", mcpPattern, s.serveMCP},
+		{"DELETE", mcpPattern, s.serveMCP},
+		{anyMethod, mcpPattern, s.serveMCP},
+		{anyMethod, mcpUnknownPattern, s.unknownMCPRoute},
 		{anyMethod, "/api/", s.apiUnknown},
 		{"GET", releaseFilesPattern, s.serveReleaseFile},
 	}
@@ -328,6 +333,7 @@ var streamRoutes = []string{
 	"GET /api/events", "GET /api/containers/{id}/logs/stream",
 	"GET /statut/{slug}/api/events",
 	"GET /agent/stream",
+	"GET " + mcpPattern,
 }
 
 // Les routes de transfert : un colis, un relais restic (jusqu'à 256 Mio par
