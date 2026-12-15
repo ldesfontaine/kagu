@@ -101,6 +101,8 @@ type Config struct {
 	// continu, et rafale d'un coup. Les verbes ont leur propre débit.
 	APIReadPerSecond int `toml:"api_read_per_second" validate:"min=1,max=1000"`
 	APIReadBurst     int `toml:"api_read_burst" validate:"min=1,max=10000"`
+	// Les attentes ?wait= qu'un jeton tient à la fois sur la lecture d'un run.
+	RunWaitsPerToken int `toml:"run_waits_per_token" validate:"min=1,max=1000"`
 	// L'heure du serveur (0 à 23) après laquelle la nuit lance les plans par
 	// archives et les sauvegardes restic : une seule, pour les deux.
 	NightHour int `toml:"night_hour" validate:"min=0,max=23"`
@@ -122,6 +124,7 @@ func Default() Config {
 		PingGlobalPerMinute:     ping.DefaultGlobalPerMinute,
 		APIReadPerSecond:        server.DefaultAPIReadPerSecond,
 		APIReadBurst:            server.DefaultAPIReadBurst,
+		RunWaitsPerToken:        server.DefaultRunWaitsPerToken,
 		NightHour:               int(schedule.DefaultNight),
 	}
 }
