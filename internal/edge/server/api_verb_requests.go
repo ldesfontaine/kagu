@@ -19,6 +19,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/gesture/verbrequest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
 )
 
 // Ce que le serveur attend du composant des demandes de verbe à confirmation.
@@ -27,6 +28,7 @@ type VerbRequestService interface {
 	ListPending(ctx context.Context) ([]verbrequest.Request, error)
 	Confirm(ctx context.Context, id string, offered func(verb string) bool, holds func(verbrequest.Request) (bool, error)) (verbrequest.Request, error)
 	Reject(ctx context.Context, id string) (verbrequest.Request, error)
+	Resume(ctx context.Context, tokenID string) error
 }
 
 // Le plus long segment de chemin qu'une demande garde : un identifiant
@@ -74,9 +76,11 @@ func (s *Server) askConfirmation(offered verb.Verb, next http.HandlerFunc) http.
 // boundedAddress calcule à chaque requête d'un jeton le niveau de
 // service.address.add (R-D5-16) : une adresse sous le domaine de base de la
 // machine du service s'écrit et répond comme tout verbe de niveau 1 ; une
-// autre dépose la demande, comme au niveau 2. Le niveau se juge avant toute
-// demande, sur l'hôte tel que le juge de l'écriture le met en forme ; un refus
-// de ce juge a sa réponse, jamais une demande.
+// autre dépose la demande, comme au niveau 2. Sur un service dont une adresse est
+// protégée (ProtectedAddressOf), c'est toujours une demande, même sous le domaine
+// de base. Le niveau se juge avant toute demande, sur l'hôte tel que le juge de
+// l'écriture le met en forme ; un refus de ce juge a sa réponse, jamais une
+// demande.
 func (s *Server) boundedAddress(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
 	acts := s.shapeVerbReply(offered.ID, next)
 	asks := s.askConfirmation(offered, next)
@@ -98,11 +102,48 @@ func (s *Server) boundedAddress(offered verb.Verb, next http.HandlerFunc) http.H
 		if s.failed(w, r, err, directory.ErrNotFound) {
 			return
 		}
-		if under {
+		_, protected, err := s.directory.ProtectedAddressOf(r.Context(), r.PathValue("id"))
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		if under && !protected {
 			acts(w, r)
 			return
 		}
 		asks(w, r)
+	}
+}
+
+// boundedAddressRemoval calcule le niveau de service.address.remove pour un
+// jeton (R-D5-16, ARB-ETAPE-T07) : le retrait d'une adresse d'un service dont
+// une adresse est protégée est une demande ;
+// un autre retrait s'écrit au niveau 1. Une adresse inconnue du service passe
+// au handler, qui répond 404 : aucune demande pour ce qui n'existe pas.
+func (s *Server) boundedAddressRemoval(offered verb.Verb, next http.HandlerFunc) http.HandlerFunc {
+	acts := s.shapeVerbReply(offered.ID, next)
+	asks := s.askConfirmation(offered, next)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, byToken := apiTokenFrom(r.Context()); !byToken {
+			next(w, r)
+			return
+		}
+		_, err := s.directory.AddressOf(r.Context(), r.PathValue("id"), r.PathValue("address"))
+		if errors.Is(err, directory.ErrNotFound) {
+			acts(w, r)
+			return
+		}
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		_, protected, err := s.directory.ProtectedAddressOf(r.Context(), r.PathValue("id"))
+		if s.failed(w, r, err, directory.ErrNotFound) {
+			return
+		}
+		if protected {
+			asks(w, r)
+			return
+		}
+		acts(w, r)
 	}
 }
 
@@ -220,6 +261,10 @@ func (s *Server) readVerbBody(w http.ResponseWriter, r *http.Request, offered ve
 					s.refuseVariablesFromToken(w)
 					return r, false
 				}
+				// Un verbe de versions seules juge ce champ lui-même : 422.
+				if offered.VersionsOnly {
+					continue
+				}
 				s.writeAPIError(w, http.StatusBadRequest, codeBadJSON)
 				return r, false
 			}
@@ -256,15 +301,28 @@ type verbRequestObjectJSON struct {
 	Name string `json:"name"`
 }
 
+type verbRequestFieldJSON struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type verbRequestJSON struct {
 	ID         string                `json:"id"`
 	Verb       string                `json:"verb"`
 	Object     verbRequestObjectJSON `json:"object"`
 	TokenName  string                `json:"token_name"`
 	OnBehalfOf string                `json:"on_behalf_of"`
+	// Le verbe efface ce qu'il vise (registre) : la demande a sa couleur.
+	Erases bool `json:"erases"`
 	// Les champs que le jeton a envoyés, tels que la confirmation les
 	// rejouera : l'opérateur voit ce qu'il confirme (keep_history).
 	Body json.RawMessage `json:"body"`
+	// Fields : les champs du corps que le registre déclare pour ce verbe,
+	// chacun avec son libellé dans la langue de l'opérateur et sa valeur (R-A4-7).
+	// Vide pour un verbe que le registre ne connaît plus : l'écran montre alors
+	// le corps brut.
+	Fields []verbRequestFieldJSON `json:"fields"`
 	// Declaration : pour service.declare et service.revert, ce que la
 	// confirmation changerait (declarationChanges) ; null sinon.
 	Declaration *declarationJSON `json:"declaration"`
@@ -286,9 +344,80 @@ func verbRequestToJSON(request verbrequest.Request) verbRequestJSON {
 	}
 	return verbRequestJSON{
 		ID: request.ID, Verb: request.Verb, Object: verbRequestObjectJSON{ID: request.ObjectID(), Name: request.ObjectName},
-		TokenName: request.TokenName, OnBehalfOf: request.OnBehalfOf, Body: body,
+		TokenName: request.TokenName, OnBehalfOf: request.OnBehalfOf, Body: body, Erases: erasesOf(request.Verb),
 		CreatedAt: request.CreatedAt.UTC(), ExpiresAt: request.ExpiresAt.UTC(),
 	}
+}
+
+// erasesOf dit si le verbe efface ce qu'il vise ; faux pour un verbe que le
+// registre ne connaît plus.
+func erasesOf(verbID string) bool {
+	offered, known := verb.Default.Lookup(verbID)
+	return known && offered.Erases
+}
+
+// requestFields rend les champs du corps d'une demande, dans l'ordre du
+// registre, chacun avec son libellé ; une valeur qui n'est pas une chaîne
+// reste en JSON. Rien pour un verbe que le registre ne connaît plus, ou un
+// corps qui ne se lit pas.
+func requestFields(catalog lang.Catalog, request verbrequest.Request) []verbRequestFieldJSON {
+	fields := []verbRequestFieldJSON{}
+	offered, known := verb.Default.Lookup(request.Verb)
+	var sent map[string]json.RawMessage
+	if !known || request.Body == "" || json.Unmarshal([]byte(request.Body), &sent) != nil {
+		return fields
+	}
+	for _, field := range offered.BodyFields() {
+		raw, present := sent[field.Name]
+		if !present {
+			continue
+		}
+		value := string(raw)
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			value = text
+		}
+		fields = append(fields, verbRequestFieldJSON{Name: field.Name, Label: catalog.Get(field.Label), Value: value})
+	}
+	return fields
+}
+
+// withAddressFacts complète la carte d'une demande d'adresse avec ce que le
+// corps ne dit pas : l'hôte et le chemin d'une adresse à retirer, et
+// l'adresse qui protège le service (R-D5-21) avec ce qui la protège, pour que
+// la personne voie ce qu'elle confirme (ARB-ETAPE-T07). Une adresse ou un
+// service qui n'existent plus ne complètent rien.
+func (s *Server) withAddressFacts(ctx context.Context, catalog lang.Catalog, request verbrequest.Request, fields []verbRequestFieldJSON) ([]verbRequestFieldJSON, error) {
+	if request.Verb != verb.AddServiceAddress && request.Verb != verb.RemoveServiceAddress {
+		return fields, nil
+	}
+	serviceID := request.Params["id"]
+	if request.Verb == verb.RemoveServiceAddress {
+		address, err := s.directory.AddressOf(ctx, serviceID, request.Params["address"])
+		if errors.Is(err, directory.ErrNotFound) {
+			return fields, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields,
+			verbRequestFieldJSON{Name: "host", Label: catalog.Get(verb.FieldLabelKey("host")), Value: address.Host},
+			verbRequestFieldJSON{Name: "path", Label: catalog.Get(verb.FieldLabelKey("path")), Value: address.Path})
+	}
+	guard, protected, err := s.directory.ProtectedAddressOf(ctx, serviceID)
+	if errors.Is(err, directory.ErrNotFound) || !protected {
+		return fields, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	by := catalog.Get("verb_request.protected_by_sso")
+	if !guard.SSO {
+		by = catalog.Format("verb_request.protected_by_password", guard.BasicUser)
+	}
+	return append(fields,
+		verbRequestFieldJSON{Name: "protected_address", Label: catalog.Get("verb_field.protected_address"), Value: guard.Host + guard.Path},
+		verbRequestFieldJSON{Name: "protected_by", Label: catalog.Get("verb_field.protected_by"), Value: by}), nil
 }
 
 // listVerbRequests rend ce qui attend l'opérateur. Route d'opérateur : un
@@ -298,8 +427,18 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	code, err := s.language(r.Context())
+	if s.failed(w, r, err, nil) {
+		return
+	}
+	catalog := s.catalogs.For(code)
 	requests := httpx.ConvertAll(pending, verbRequestToJSON)
 	for index, request := range pending {
+		requests[index].Fields = requestFields(catalog, request)
+		requests[index].Fields, err = s.withAddressFacts(r.Context(), catalog, request, requests[index].Fields)
+		if s.failed(w, r, err, nil) {
+			return
+		}
 		requests[index].Declaration, err = s.declarationChanges(r.Context(), request)
 		if s.failed(w, r, err, nil) {
 			return
@@ -316,6 +455,12 @@ func (s *Server) listVerbRequests(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rejectVerbRequest(w http.ResponseWriter, r *http.Request) {
 	_, err := s.verbRequests.Reject(r.Context(), r.PathValue("id"))
 	s.finishAPIAction(w, r, err, verbrequest.ErrNotFound)
+}
+
+// resumeVerbRequests relance un jeton dont les demandes sont suspendues
+// (« Relancer ») : il peut redéposer.
+func (s *Server) resumeVerbRequests(w http.ResponseWriter, r *http.Request) {
+	s.finishAPIAction(w, r, s.verbRequests.Resume(r.Context(), r.PathValue("id")), verbrequest.ErrNotFound)
 }
 
 // confirmVerbRequest confirme la demande puis la rejoue sous le jeton qui l'a

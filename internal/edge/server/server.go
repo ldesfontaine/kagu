@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/alert"
@@ -205,6 +204,11 @@ type DirectoryService interface {
 	CreateEnvironment(ctx context.Context, projectID, name string) (directory.Environment, error)
 	DeleteEnvironment(ctx context.Context, id string) error
 	DeleteEnvironmentPlan(ctx context.Context, id string) (deletion.Plan, error)
+	// PlanCopy dit ce que copier un environnement ferait ; CopyEnvironment le
+	// copie si le plan est celui que la demande a lu (C2). Le plan rendu avec
+	// un refus est celui d'aujourd'hui.
+	PlanCopy(ctx context.Context, sourceID string, request directory.CopyRequest) (directory.CopyPlan, error)
+	CopyEnvironment(ctx context.Context, sourceID string, request directory.CopyRequest) (directory.Environment, directory.CopyPlan, error)
 	// MoveService range le service ailleurs, ou nulle part, sans rien écrire
 	// sur sa machine (R-C1-4).
 	MoveService(ctx context.Context, id string, to directory.Destination) (directory.Service, error)
@@ -231,6 +235,8 @@ type DirectoryService interface {
 	SettlementOfPublicURL(ctx context.Context, serviceID string) (directory.PublicURLSettlement, error)
 	CheckAddress(ctx context.Context, serviceID string, request directory.AddressRequest) (directory.AddressRequest, error)
 	AddressUnderBaseDomain(ctx context.Context, serviceID, host string) (bool, error)
+	ProtectedAddressOf(ctx context.Context, serviceID string) (directory.Address, bool, error)
+	AddressOf(ctx context.Context, serviceID, addressID string) (directory.Address, error)
 	// SetInterfaceURL dit l'adresse publique de l'interface : son hôte n'est
 	// à aucune adresse de service (R-ADR-8). Posée par New, depuis public_url.
 	SetInterfaceURL(publicURL string)
@@ -388,9 +394,12 @@ type Notifier interface {
 type ActionService interface {
 	Ping(ctx context.Context, machineID string) (action.Run, error)
 	RequestRight(ctx context.Context, machineID, right, value string) (action.Run, error)
+	// Wait attend la fin d'un run, au plus tant que ctx le permet.
+	Wait(ctx context.Context, runID string) (action.Run, error)
 	ServerKey() (public []byte, fingerprint string, err error)
 	PreviousServerKey() string
 	Record(ctx context.Context, machineID string, report agentwire.ActionReport) error
+	RecordCaptures(ctx context.Context, machineID string, captures []agentwire.LogCaptureOf) error
 	OpenParcel(machineID, parcelID, name string) (*os.File, int64, error)
 	ReceiveParcel(uploaderID, parcelID, name string, content io.Reader, size int64, sum string) error
 	// La mise à jour de l'agent : ce que la fiche propose, l'ordre, et la
@@ -581,7 +590,10 @@ type Server struct {
 	restic        ResticService
 	deploy        Deployer
 	live          Live
-	logStreams    atomic.Int32
+	// Les lectures de journaux en cours : en tout, et celles des jetons
+	// (api_containers.go).
+	logSlots      *ratelimit.Slots
+	tokenLogSlots *ratelimit.Slots
 	// Le limiteur de la racine, par source : les connexions, les changements
 	// de mot de passe et les jetons d'API.
 	authLimit *ratelimit.BySource
@@ -589,6 +601,8 @@ type Server struct {
 	// refus, par jeton (api_tokens.go).
 	verbLimit     *ratelimit.Limiter
 	verbDenyLimit *ratelimit.Limiter
+	// readLimit : le débit des lectures d'un jeton (api_tokens.go).
+	readLimit *ratelimit.Limiter
 	// Les routes de l'agent, des pings et de la page publique, chacune dans
 	// son paquet avec ses seules dépendances et ses limiteurs ; montées par
 	// routes.go.
@@ -605,7 +619,10 @@ type Server struct {
 	// clientSlots compte les requêtes ouvertes par client derrière un
 	// mandataire de confiance (limits.go) ; refusals dit ces refus au journal.
 	clientSlots *ratelimit.SourceSlots
-	refusals    *refusalLog
+	// runWaitSlots compte les ?wait= ouverts, par identifiant de jeton (une
+	// clé qui n'est pas une adresse reste telle quelle).
+	runWaitSlots *ratelimit.SourceSlots
+	refusals     *refusalLog
 	// La socket de commande ne sert que les routes du fichier de l'annuaire.
 	controlHandler http.Handler
 	// La socket des agents locaux ne sert que les routes de l'agent.
@@ -736,6 +753,13 @@ type Options struct {
 	AuthGlobalPerMinute int
 	// PingGlobalPerMinute : la même borne pour /ping ; 0 vaut ping.DefaultGlobalPerMinute.
 	PingGlobalPerMinute int
+	// APIReadPerSecond et APIReadBurst règlent le débit des lectures d'un
+	// jeton ; 0 vaut DefaultAPIReadPerSecond et DefaultAPIReadBurst.
+	APIReadPerSecond int
+	APIReadBurst     int
+	// RunWaitsPerToken : les ?wait= qu'un jeton tient à la fois ; 0 vaut
+	// DefaultRunWaitsPerToken.
+	RunWaitsPerToken int
 	// Clock remplace l'horloge, pour les tests ; nil = time.Now.
 	Clock func() time.Time
 }
@@ -803,7 +827,11 @@ func New(opts Options) (*Server, error) {
 		}),
 		verbLimit:      ratelimit.New(apiVerbRate, apiVerbBurst, apiVerbIdle),
 		verbDenyLimit:  ratelimit.New(apiVerbDenyRate, apiVerbDenyBurst, apiVerbIdle),
+		readLimit:      ratelimit.New(float64(cmp.Or(opts.APIReadPerSecond, DefaultAPIReadPerSecond)), cmp.Or(opts.APIReadBurst, DefaultAPIReadBurst), apiVerbIdle),
+		runWaitSlots:   ratelimit.NewSourceSlots(cmp.Or(opts.RunWaitsPerToken, DefaultRunWaitsPerToken)),
 		eventTabs:      ratelimit.NewSlots(maxEventSubscribers),
+		logSlots:       ratelimit.NewSlots(maxLogStreams),
+		tokenLogSlots:  ratelimit.NewSlots(maxTokenLogStreams),
 		publicURL:      opts.PublicURL,
 		releasesURL:    cmp.Or(opts.ReleasesURL, brand.ReleaseBaseURL),
 		trustedProxies: opts.TrustedProxies,
@@ -817,6 +845,7 @@ func New(opts Options) (*Server, error) {
 		server.authLimit.SetClock(opts.Clock)
 		server.verbLimit.SetClock(opts.Clock)
 		server.verbDenyLimit.SetClock(opts.Clock)
+		server.readLimit.SetClock(opts.Clock)
 	}
 	server.agent = agentapi.New(agentapi.Options{
 		Logger:          opts.Logger,
@@ -922,4 +951,13 @@ func (s *Server) now() time.Time {
 // usage : voir settings.Service.
 func (s *Server) language(ctx context.Context) (lang.Code, error) {
 	return s.settings.Language(ctx)
+}
+
+// catalogFor rend le catalogue de la langue de l'interface.
+func (s *Server) catalogFor(ctx context.Context) (lang.Catalog, error) {
+	code, err := s.language(ctx)
+	if err != nil {
+		return lang.Catalog{}, err
+	}
+	return s.catalogs.For(code), nil
 }

@@ -201,7 +201,7 @@ func TestR_D6_11_ALimitedTokenCreatesNoProjectAndAsksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limited", Scope: apitoken.ScopeWrite, Verbs: []string{catalogInstallVerb},
+		Client: "test", Name: "limited", Scope: apitoken.ScopeWrite, Verbs: []string{catalogInstallVerb},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {

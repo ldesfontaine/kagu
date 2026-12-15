@@ -33,7 +33,7 @@ func newBench(t *testing.T) bench {
 	t.Helper()
 	db := storetest.Open(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	_, token, err := apitoken.New(db, logger).Create(context.Background(), apitoken.Request{Name: "agent", Scope: apitoken.ScopeWrite})
+	_, token, err := apitoken.New(db, logger).Create(context.Background(), apitoken.Request{Client: "test", Name: "agent", Scope: apitoken.ScopeWrite})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,5 +220,102 @@ func TestConfirm_AFailureRereadingTheTokenLeavesTheRequestWaiting(t *testing.T) 
 	}
 	if pending, _ := b.ListPending(ctx); len(pending) != 1 {
 		t.Fatalf("la demande n'attend plus : %+v", pending)
+	}
+}
+
+func (b bench) submitAndReject(t *testing.T, machineID string) {
+	t.Helper()
+	request, err := b.Submit(context.Background(), b.submission(machineID))
+	if err != nil {
+		t.Fatalf("dépôt de %s : %v", machineID, err)
+	}
+	if _, err := b.Reject(context.Background(), request.ID); err != nil {
+		t.Fatalf("refus de %s : %v", machineID, err)
+	}
+}
+
+// R-G2-9 : trois demandes refusées par une personne dans l'heure suspendent
+// les demandes du jeton ; « Relancer » les rouvre. Une demande échue, caduque
+// ou refusée parce que son verbe a quitté le registre ne compte pas.
+func TestR_G2_9_ThreeRefusalsInAnHourSuspendTheTokenRequests(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	for _, machineID := range []string{"m1", "m2", "m3"} {
+		b.submitAndReject(t, machineID)
+	}
+	if _, err := b.Submit(ctx, b.submission("m4")); !errors.Is(err, verbrequest.ErrSuspended) {
+		t.Fatalf("quatrième demande : %v, attendu ErrSuspended", err)
+	}
+	// Même une demande déjà déposée n'est pas rendue à un jeton suspendu.
+	if _, err := b.Submit(ctx, b.submission("m1")); !errors.Is(err, verbrequest.ErrSuspended) {
+		t.Fatalf("redépôt : %v", err)
+	}
+	if err := b.Resume(ctx, b.tokenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Submit(ctx, b.submission("m4")); err != nil {
+		t.Fatalf("après « Relancer » : %v", err)
+	}
+	// Relancé, les refus d'avant sont oubliés : deux de plus ne suspendent pas.
+	b.submitAndReject(t, "m5")
+	b.submitAndReject(t, "m6")
+	if _, err := b.Submit(ctx, b.submission("m7")); err != nil {
+		t.Fatalf("deux refus après relance : %v", err)
+	}
+}
+
+func TestR_G2_9_RefusalsOlderThanAnHourDoNotCount(t *testing.T) {
+	b := newBench(t)
+	b.submitAndReject(t, "m1")
+	b.submitAndReject(t, "m2")
+	*b.now = start.Add(verbrequest.RefusalWindow + time.Second)
+	b.submitAndReject(t, "m3")
+	if _, err := b.Submit(context.Background(), b.submission("m4")); err != nil {
+		t.Fatalf("refus hors de l'heure : %v", err)
+	}
+}
+
+func TestR_G2_9_ExpiredLapsedAndRemovedVerbRequestsDoNotCount(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	notHolding := func(verbrequest.Request) (bool, error) { return false, nil }
+	offeredNothing := func(string) bool { return false }
+	for i := range 4 {
+		machineID := fmt.Sprintf("m%d", i)
+		request, err := b.Submit(ctx, b.submission(machineID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch i % 3 {
+		case 0:
+			_, err = b.Confirm(ctx, request.ID, offeredNothing, holdsAlways)
+			if !errors.Is(err, verbrequest.ErrVerbRemoved) {
+				t.Fatalf("verbe retiré : %v", err)
+			}
+		case 1:
+			_, err = b.Confirm(ctx, request.ID, offeredAll, notHolding)
+			if !errors.Is(err, verbrequest.ErrLapsed) {
+				t.Fatalf("caduque : %v", err)
+			}
+		case 2:
+			*b.now = b.now.Add(verbrequest.TTL + time.Second)
+			b.Sweep(ctx)
+		}
+	}
+	if _, err := b.Submit(ctx, b.submission("neuve")); err != nil {
+		t.Fatalf("jeton suspendu sans refus de personne : %v", err)
+	}
+}
+
+// La suspension est celle d'un jeton : un autre jeton continue de déposer, et
+// un jeton inconnu ne se relance pas.
+func TestR_G2_9_SuspensionBelongsToOneTokenAndResumeNeedsAToken(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	for _, machineID := range []string{"m1", "m2", "m3"} {
+		b.submitAndReject(t, machineID)
+	}
+	if err := b.Resume(ctx, "inconnu"); !errors.Is(err, verbrequest.ErrNotFound) {
+		t.Fatalf("jeton inconnu : %v", err)
 	}
 }

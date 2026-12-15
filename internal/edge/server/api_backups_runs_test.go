@@ -41,19 +41,19 @@ func TestBackupRuns_FiltersAndRefusesABadLimit(t *testing.T) {
 
 	all := callBearer(server.Server, "/api/backups/runs", bearer)
 	var runs backupRunsJSON
-	decodeAPI(t, all, &runs)
+	decodePlainAPI(t, all, &runs)
 	if all.Code != http.StatusOK || len(runs.Runs) != 2 || runs.Runs[0].Result != "failed" || runs.Runs[1].Result != "ok" {
 		t.Fatalf("runs %d %s", all.Code, all.Body.String())
 	}
 	goldentest.Compare(t, filepath.Join("testdata", "backups_runs.golden.json"), normalizeBackups(all.Body.String()))
 
 	filtered := callBearer(server.Server, "/api/backups/runs?plan=pve&source="+backup.GuestSourceKey(pveID, 312)+"&limit=1", bearer)
-	decodeAPI(t, filtered, &runs)
+	decodePlainAPI(t, filtered, &runs)
 	if filtered.Code != http.StatusOK || len(runs.Runs) != 1 || runs.Runs[0].Result != "ok" {
 		t.Fatalf("filtered %d %s", filtered.Code, filtered.Body.String())
 	}
 	none := callBearer(server.Server, "/api/backups/runs?plan=database", bearer)
-	decodeAPI(t, none, &runs)
+	decodePlainAPI(t, none, &runs)
 	if none.Code != http.StatusOK || runs.Runs == nil || len(runs.Runs) != 0 {
 		t.Fatalf("no run %d %s", none.Code, none.Body.String())
 	}

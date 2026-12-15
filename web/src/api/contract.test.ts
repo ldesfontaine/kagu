@@ -168,7 +168,7 @@ const modelAdds = shape<ModelAdds>("ModelAdds", {
   variables: shape("AddedVariables", { drawn: value, asked: value }),
   refusal: value,
 });
-const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value });
+const declarationField = shape<DeclarationField>("DeclarationField", { field: value, before: value, after: value, before_cut: optional(value), after_cut: optional(value) });
 const reportedCapability = shape<ReportedCapability>("ReportedCapability", { name: value, paths: value, unavailable: value, until: value });
 const refusalFix = shape<RefusalFix>("RefusalFix", { right: optional(value), machine: optional(value), command: optional(value), exact: optional(value) });
 
@@ -866,6 +866,7 @@ const declaredService = shape<DeclaredServiceDetail>("DeclaredServiceDetail", {
     sso: value,
     noindex: value,
     basic_user: value,
+    protection_pending: value,
     tone: value,
     route: shape<NonNullable<DeclaredServiceDetail["addresses"][number]["route"]>>("AddressRoute", {
       proxy: value,
@@ -1025,8 +1026,27 @@ const apply = shape<Apply>("Apply", {
 });
 
 const apiTokens = shape<APITokensState>("APITokensState", {
-  tokens: shape("APIToken", { id: value, name: value, masked: value, scope: value, verbs: value, machines: value, guests: value, created_at: value, expires_at: value, last_used_at: value }),
+  tokens: shape("APIToken", {
+    id: value,
+    name: value,
+    client: value,
+    masked: value,
+    scope: value,
+    usage: value,
+    verbs: value,
+    machines: value,
+    guests: value,
+    environments: value,
+    services: value,
+    created_at: value,
+    expires_at: value,
+    last_used_at: value,
+    narrowed_at: value,
+    requests_suspended_at: value,
+  }),
   machines: shape("ReachMachine", { id: value, name: value }),
+  environments: shape("ReachEnvironment", { id: value, project: value, name: value }),
+  services: shape("ReachService", { id: value, name: value, environment_id: value }),
   limit: value,
   lifetimes: shape("APITokensState.lifetimes", { days: value, default_days: value }),
   verbs: shape("VerbOffer", { id: value, label: value, summary: value, reverse: value, level: value, confirm: value }),
@@ -1567,6 +1587,7 @@ const contract: Record<string, Shape<unknown>> = {
         since: value,
         screen: value,
         alert_kind: optional(value),
+        diagnosis: optional(value),
       }),
     }),
   }),
@@ -1647,7 +1668,9 @@ const contract: Record<string, Shape<unknown>> = {
       object: shape("VerbRequestObject", { id: value, name: value }),
       token_name: value,
       on_behalf_of: value,
+      erases: value,
       body: dictionaryOf(value),
+      fields: shape("VerbRequestField", { name: value, label: value, value: value }),
       adds: modelAdds,
       declaration: shape<Declaration>("Declaration", {
         redefines: declarationField,

@@ -45,12 +45,12 @@ func insertProject(ctx context.Context, tx *sql.Tx, project directory.Project) e
 	return nil
 }
 
-// insertEnvironment écrit un environnement neuf : il n'est la copie d'aucun
-// autre, copied_from est celle de C2.
+// insertEnvironment écrit un environnement neuf ; copied_from nomme celui dont
+// il est la copie (C2), vide pour un environnement ajouté vide.
 func insertEnvironment(ctx context.Context, tx *sql.Tx, environment directory.Environment) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
-		environment.ID, environment.ProjectID, environment.Name, environment.Main,
+		INSERT INTO environments (id, project_id, name, main, copied_from, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		environment.ID, environment.ProjectID, environment.Name, environment.Main, nullableString(environment.CopiedFrom),
 		environment.CreatedAt.Unix(), environment.UpdatedAt.Unix())
 	if err != nil {
 		return fmt.Errorf("insert environment: %w", err)
@@ -183,7 +183,7 @@ func scanProject(row scanner) (directory.Project, error) {
 // principal d'abord, et les services de chacun par nom de service, de
 // machine, puis identifiant ; projectID vide les lit pour tous.
 func (db *DB) attachEnvironments(ctx context.Context, projects []directory.Project, projectID string) error {
-	query := `SELECT id, project_id, name, main, created_at, updated_at FROM environments`
+	query := `SELECT id, project_id, name, main, COALESCE(copied_from, ''), created_at, updated_at FROM environments`
 	var args []any
 	if projectID != "" {
 		query += ` WHERE project_id = ?`
@@ -215,7 +215,7 @@ func (db *DB) attachEnvironments(ctx context.Context, projects []directory.Proje
 func scanEnvironment(row scanner) (directory.Environment, error) {
 	var environment directory.Environment
 	var createdAt, updatedAt int64
-	err := row.Scan(&environment.ID, &environment.ProjectID, &environment.Name, &environment.Main, &createdAt, &updatedAt)
+	err := row.Scan(&environment.ID, &environment.ProjectID, &environment.Name, &environment.Main, &environment.CopiedFrom, &createdAt, &updatedAt)
 	if err != nil {
 		return directory.Environment{}, err
 	}
@@ -299,22 +299,28 @@ func deployedServicesOf(ctx context.Context, q planQuerier, projectID string) ([
 // si le projet n'existe plus, ErrEnvironmentNameTaken si le nom y est déjà.
 func (db *DB) InsertEnvironment(ctx context.Context, environment directory.Environment) error {
 	return db.inTx(ctx, "insert environment", func(tx *sql.Tx) error {
-		var projects, same int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, environment.ProjectID).Scan(&projects); err != nil {
-			return fmt.Errorf("find project: %w", err)
-		}
-		if projects == 0 {
-			return directory.ErrProjectNotFound
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM environments WHERE project_id = ? AND name = ?`,
-			environment.ProjectID, environment.Name).Scan(&same); err != nil {
-			return fmt.Errorf("check environment name: %w", err)
-		}
-		if same > 0 {
-			return directory.ErrEnvironmentNameTaken
-		}
-		return insertEnvironment(ctx, tx, environment)
+		return insertNewEnvironment(ctx, tx, environment)
 	})
+}
+
+// insertNewEnvironment lit les refus d'un ajout, puis l'écrit, dans la
+// transaction de l'appelant : celle d'un ajout vide, ou d'une copie.
+func insertNewEnvironment(ctx context.Context, tx *sql.Tx, environment directory.Environment) error {
+	var projects, same int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = ?`, environment.ProjectID).Scan(&projects); err != nil {
+		return fmt.Errorf("find project: %w", err)
+	}
+	if projects == 0 {
+		return directory.ErrProjectNotFound
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM environments WHERE project_id = ? AND name = ?`,
+		environment.ProjectID, environment.Name).Scan(&same); err != nil {
+		return fmt.Errorf("check environment name: %w", err)
+	}
+	if same > 0 {
+		return directory.ErrEnvironmentNameTaken
+	}
+	return insertEnvironment(ctx, tx, environment)
 }
 
 // DeleteEnvironment défait l'environnement : ses déclarations gérées ou

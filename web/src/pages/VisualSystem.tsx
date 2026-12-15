@@ -24,7 +24,11 @@ import { Checkbox, Checks, Field, Input, Toggle } from "../components/Field";
 import { FirstSteps } from "../components/FirstSteps";
 import { Glyph } from "../components/Glyph";
 import { FactStrip } from "../components/FactStrip";
+import { markedText as marked, type DiagnosisCapture, type DiagnosisRun, type MachineDiagnosis, type ServiceDiagnosis } from "../api/diagnosis";
+import { CapturedLines } from "../components/CapturedLines";
+import { MachineDiagnostic, ServiceHealth } from "../components/Diagnosis";
 import { FailureExits } from "../components/FailureExits";
+import { PlainText } from "../components/PlainText";
 import { ExposureFindings } from "../components/ExposureFindings";
 import { readDotenv, type PasteLine } from "../lib/dotenv";
 import { PasteEnvModal } from "../components/PasteEnvModal";
@@ -58,7 +62,7 @@ import { Tile, TileGrid } from "../components/Tile";
 import { Wizard, type WizardStep } from "../components/Wizard";
 import { useForm } from "../hooks/useForm";
 import { useViewMode } from "../hooks/useViewMode";
-import { useI18n, usePendingLine, type Translate } from "../i18n/context";
+import { useI18n, usePendingLine, useT, type Translate } from "../i18n/context";
 import type { DeclaredService, Project, ServiceRelease } from "../api/directory";
 import type { FirstStepLine } from "../api/firstSteps";
 import { searchGroups, type SearchSources } from "../lib/search";
@@ -110,12 +114,12 @@ const okLine = { tone: "ok", reason: "", todo: null } as const;
 const idleLine = { tone: "idle", reason: "", todo: null } as const;
 const addressSamples: Address[] = [
   {
-    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "ok",
+    id: "adr_good", host: "wiki.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "ok",
     route: null,
     verdict: { checked_at: checkedAt, name: okLine, certificate: { ...okLine, not_after: "2027-03-01T00:00:00Z" }, answer: { ...okLine, code: 200, received: "" } },
   },
   {
-    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "warn",
+    id: "adr_todo", host: "blog.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "warn",
     route: null,
     verdict: {
       checked_at: checkedAt,
@@ -125,7 +129,7 @@ const addressSamples: Address[] = [
     },
   },
   {
-    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", tone: "danger",
+    id: "adr_bad", host: "app.example.org", path: "/", kind: "checked", sso: false, noindex: false, basic_user: "", protection_pending: false, tone: "danger",
     route: null,
     verdict: {
       checked_at: checkedAt,
@@ -666,6 +670,11 @@ export function VisualSystem() {
           </section>
 
           <section>
+            <h2 className="side-label section-label">{t("diagnosis.service_title")}</h2>
+            <DiagnosisSample />
+          </section>
+
+          <section>
             <h2 className="side-label section-label">{t("variables.tab")}</h2>
             <Card>
               <CardBody>
@@ -765,6 +774,77 @@ function FilesSample() {
   );
 }
 
+const sampleCapture: DiagnosisCapture = {
+  unit: marked("container_name", "app"),
+  reason: "deploy_failed",
+  captured_at: "2026-12-01T10:00:00Z",
+  lines: [marked("container_log", "listen tcp 0.0.0.0:8080: bind: address already in use"), marked("container_log", "\u001b[31mexit 1\u001b[0m <a href=\"x\">**not bold**</a>")],
+  truncated: false,
+  masking: "agent",
+};
+
+// Le dossier de diagnostic d'un service et d'une machine, avec du texte de
+// tiers qui ne s'interprète pas : il passe par PlainText.
+function DiagnosisSample() {
+  const t = useT();
+  const now = Date.now();
+  const at = new Date(now - 90_000).toISOString();
+  const run: DiagnosisRun = {
+    id: "run_1", kind: "docker.deploy", state: "failed", reason: marked("command_output", "compose_failed"), requested_by_label: "lucas", requested_at: at, finished_at: at,
+    output: { state: "observed", lines: [{ at, stream: "stderr", text: marked("command_output", "app: port 8080 is already allocated"), stripped: false }] },
+  };
+  const online = { state: "online", signal: "observed" as const, last_signal_at: at, age_seconds: 90, fresh: true };
+  const alerts = { state: "observed" as const, open: [] };
+  const service: ServiceDiagnosis = {
+    schema: "diagnosis/1",
+    subject: { id: "svc_vitrine", name: "vitrine", machine_id: "m1", machine_name: "m1", mode: "managed" },
+    online,
+    state: { state: "observed", value: "failed", busy: false },
+    gesture: { state: "idle", run, steps: [{ key: "step.health", state: "failed", detail: marked("command_output", "app: unhealthy"), at }], failure: run },
+    orders: { state: "observed", runs: [] },
+    version: { state: "observed", number: 4, label: marked("release_label", "5.97"), release_state: "failed", reason: marked("command_output", "compose_failed"), settled_at: at },
+    health: { state: "observed", units: [{ unit: "app", state: "restarting", health: "unhealthy", restart_count: 3 }] },
+    logs: { state: "observed", captures: [sampleCapture] },
+    variables_missing: { state: "observed", names: ["DATABASE_URL"] },
+    address: { state: "not_observed" },
+    backup: { state: "not_observed" },
+    links: { state: "not_observed" },
+    disk: { state: "not_observed" },
+    alerts,
+    gaps: { state: "observed", gap: "conform" },
+    truncated: [],
+  };
+  const machine: MachineDiagnosis = {
+    schema: "diagnosis/1",
+    subject: {
+      id: "m1", name: "m1", labels: { role: "" },
+      hostname: { state: "observed", text: marked("host_name", "m1\u202e<b>x</b>") }, os: { state: "not_observed" }, agent_version: { state: "withheld" },
+    },
+    online,
+    gesture: { state: "idle" },
+    rights: { state: "not_observed", held: [], unexercisable: [] },
+    disk: { state: "observed", fresh: true, full: true, mounts: [{ mount_point: marked("host_name", "/"), used: 96, free: 4, total: 100, used_percent: 96, full: true }] },
+    maintenance: { state: "observed", pending: 3, security: 1, reboot_required: true },
+    exposure: { state: "observed", listening: 4, unexplained: 1 },
+    alerts,
+    gaps: { state: "observed", services: [], undeclared: 0 },
+    orders: { state: "observed", runs: [run] },
+    truncated: [],
+  };
+  return (
+    <>
+      <ServiceHealth document={service} now={now} />
+      <MachineDiagnostic document={machine} now={now} />
+      <Card>
+        <CardBody>
+          <CapturedLines capture={sampleCapture} />
+          <PlainText source={t("diagnosis.source_container_log", "app")} text={"\u001b[31mrouge\u001b[0m <a href=\"x\">lien</a> **gras**"} />
+        </CardBody>
+      </Card>
+    </>
+  );
+}
+
 function ReleasesSample() {
   const { t } = useI18n();
   const [reverting, setReverting] = useState(false);
@@ -798,7 +878,7 @@ function ReleasesSample() {
           <RevertWindow serviceID="svc_vitrine" serviceName="vitrine" release={firstRelease} onStarted={() => undefined} onClose={() => setReverting(false)} />
         )}
         <ExposureFindings findings={[{ kind: "privileged", level: "warn" }, { kind: "port_public", level: "info", port: 8080, protocol: "tcp" }]} showNone />
-        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated", stripped: false }] }} />
+        <FailureExits run={{ reason: "compose_failed", output: [{ at: new Date(now).toISOString(), stream: "stderr", line: "app: port 8080 is already allocated", stripped: false }], captures: [sampleCapture] }} />
       </CardBody>
     </Card>
   );

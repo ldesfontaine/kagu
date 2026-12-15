@@ -33,6 +33,11 @@ func TestR_D5_16_TheAddressVerbsAreRegisteredOnTheService(t *testing.T) {
 	if !remove.Token || remove.Level != 1 || remove.Target != TargetService || remove.Reverse != "service.address.add" {
 		t.Errorf("service.address.remove : niveau %d, cible %q, inverse %q ; niveau 1, sur un service, qui se défait par service.address.add", remove.Level, remove.Target, remove.Reverse)
 	}
+	// Retirer une adresse protégée par jeton dépose une demande (R-D5-21) :
+	// sans Bounded, le serveur l'exécuterait.
+	if !remove.Bounded {
+		t.Error("service.address.remove : Bounded faux ; borné comme l'ajout, un jeton qui retire une adresse protégée dépose une demande")
+	}
 	if remove.Route != "DELETE /api/directory/services/{id}/addresses/{address}" {
 		t.Errorf("service.address.remove : route %q", remove.Route)
 	}

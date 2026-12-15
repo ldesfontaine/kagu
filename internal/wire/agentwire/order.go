@@ -117,12 +117,16 @@ const (
 const (
 	ReasonServerKeyMissing = "server_key_missing"
 	ReasonBadSignature     = "bad_signature"
-	ReasonBadOrder         = "bad_order"
-	ReasonWrongMachine     = "wrong_machine"
-	ReasonWrongAgent       = "wrong_agent"
-	ReasonExpired          = "expired"
-	ReasonReplayed         = "replayed"
-	ReasonUnknownKind      = "unknown_kind"
+	// ReasonServerOlder : l'ordre n'a pas la forme que cet agent lit parce que
+	// le serveur parle un protocole plus ancien (lu dans son en-tête, jamais
+	// dans le corps) ; remède : mettre le serveur à jour.
+	ReasonServerOlder  = "server_older"
+	ReasonBadOrder     = "bad_order"
+	ReasonWrongMachine = "wrong_machine"
+	ReasonWrongAgent   = "wrong_agent"
+	ReasonExpired      = "expired"
+	ReasonReplayed     = "replayed"
+	ReasonUnknownKind  = "unknown_kind"
 	// Suivi de « : » et du droit qui manque : right_missing:agent.update.
 	ReasonRightMissing    = "right_missing"
 	ReasonStateUnwritable = "state_unwritable"
@@ -144,11 +148,14 @@ const (
 	// avant d'écrire quoi que ce soit.
 	ReasonPathDenied   = "path_denied"
 	ReasonDockerDenied = "docker_denied"
-	// Les raisons du droit backup.produce : la porte vzdump n'est pas posée,
+	// Les raisons du droit backup.produce : la porte root n'est pas posée,
 	// elle refuse le compte de l'agent, ou vzdump lui-même manque.
-	ReasonGateMissing     = "gate_missing"
-	ReasonGateDenied      = "gate_denied"
-	ReasonProducerMissing = "producer_missing"
+	ReasonGateMissing = "gate_missing"
+	ReasonGateDenied  = "gate_denied"
+	// La porte vzdump provisoire d'avant la porte root tient encore : un geste
+	// de root la retire (R-A5-9).
+	ReasonLegacyGatePresent = "legacy_gate_present"
+	ReasonProducerMissing   = "producer_missing"
 	// Les raisons de l'ordre backup.produce : le producteur n'est pas de ceux
 	// que l'agent sait lancer, il a échoué (sa sortie d'erreur est dans le
 	// résultat), ou l'archive n'a pas pu être téléversée au serveur.
@@ -366,7 +373,7 @@ func IsReportedReason(reason string) bool {
 // RefusalReasons rend la liste, dans l'ordre où l'agent juge.
 func RefusalReasons() []string {
 	return []string{
-		ReasonServerKeyMissing, ReasonBadSignature, ReasonBadOrder, ReasonWrongMachine,
+		ReasonServerKeyMissing, ReasonBadSignature, ReasonServerOlder, ReasonBadOrder, ReasonWrongMachine,
 		ReasonWrongAgent, ReasonExpired, ReasonReplayed, ReasonUnknownKind, ReasonRightMissing,
 		ReasonAnchorMissing, ReasonAnchorUnreadable, ReasonAnchorOutside,
 		ReasonStateUnwritable, ReasonNotImplemented, ReasonPathOutsideRight, ReasonPathUnwritable,
@@ -380,7 +387,7 @@ func RefusalReasons() []string {
 		ReasonPreDeployFailed, ReasonUnhealthyKept, ReasonFirstStartFailed, ReasonFirstDeployUnhealthy, ReasonServiceUnhealthy,
 		ReasonRouteHostReserved,
 		ReasonPathDenied, ReasonDockerDenied,
-		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied,
+		ReasonGateMissing, ReasonProducerMissing, ReasonGateDenied, ReasonLegacyGatePresent,
 		ReasonProducerUnknown, ReasonProducerFailed, ReasonUploadFailed,
 		ReasonProxmoxTokenMissing, ReasonProxmoxTokenUnsafe, ReasonProxmoxPinMissing,
 		ReasonProxmoxUnreachable, ReasonProxmoxCertificate, ReasonProxmoxUnauthorized, ReasonProxmoxBadResponse,
@@ -438,10 +445,10 @@ type ActionResult struct {
 	// restic.external.provision chez un serveur SFTP, réussi ou non ; absentes
 	// pour les autres ordres.
 	SFTP *ExternalSFTPReport `json:"sftp,omitempty"`
-	// Les dernières lignes de journal des conteneurs en défaut d'une montée
-	// de version revenue en arrière, valeurs de l'.env masquées ; absent pour
-	// les autres ordres.
-	Journal []string `json:"journal,omitempty"`
+	// Les captures de journal des unités en défaut d'un ordre qui a échoué
+	// (déploiement, montée revenue en arrière, santé), valeurs de l'.env
+	// masquées par l'agent ; absentes pour les autres ordres.
+	LogCaptures []LogCapture `json:"log_captures,omitempty"`
 	// Ce que la version d'un docker.deploy ou d'un docker.update garde de ce
 	// qui a tourné ; absent pour les autres ordres, et pour un ordre refusé
 	// avant toute écriture.
@@ -489,12 +496,6 @@ const (
 
 // MaxEnvNames : les noms de l'.env qu'un rapport porte au plus.
 const MaxEnvNames = 128
-
-// Ce qu'un journal de montée ratée porte au plus : vingt lignes, deux Kio.
-const (
-	MaxJournalLines = 20
-	MaxJournalBytes = 2 << 10
-)
 
 // OutputLine est une ligne de la sortie d'un ordre ; stream vaut « stdout »
 // ou « stderr ».

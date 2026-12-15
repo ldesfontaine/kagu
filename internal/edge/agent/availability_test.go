@@ -11,9 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/ldesfontaine/kagu/internal/edge/gate"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
@@ -217,7 +220,10 @@ func TestDockerReason_SaysWhyTheAccountCannotUseDocker(t *testing.T) {
 	if got := dockerReason(context.Background(), filepath.Join(t.TempDir(), "absent"), socket); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no program: %q", got)
 	}
-	if got := dockerReason(context.Background(), binary, filepath.Join(t.TempDir(), "absent.sock")); got != agentwire.ReasonDockerMissing {
+	// À côté de la socket qui écoute : sous t.TempDir() le chemin dépasse les
+	// 108 octets d'une socket quand TMPDIR est long, et l'ouverture rend EINVAL.
+	absent := filepath.Join(filepath.Dir(socket), "absent.sock")
+	if got := dockerReason(context.Background(), binary, absent); got != agentwire.ReasonDockerMissing {
 		t.Errorf("no socket: %q", got)
 	}
 	// Docker arrêté : la socket est là, plus personne n'écoute. Ce n'est pas un
@@ -510,13 +516,13 @@ func TestProducerReason_AnUnknownProducerIsMissingWithoutAsking(t *testing.T) {
 
 // La socket de la porte se juge par access(2), sans s'y connecter : absente,
 // gate_missing ; fermée au compte, gate_denied ; ouverte, rien.
-func TestVzdumpGateReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
+func TestSocketReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
 	socket, listener := listenOn(t)
 	defer listener.Close()
-	if got := vzdumpGateReason(socket + ".absent"); got != agentwire.ReasonGateMissing {
+	if got := socketReason(socket + ".absent"); got != agentwire.ReasonGateMissing {
 		t.Errorf("no socket: %q", got)
 	}
-	if got := vzdumpGateReason(socket); got != "" {
+	if got := socketReason(socket); got != "" {
 		t.Errorf("open socket: %q", got)
 	}
 	if os.Geteuid() == 0 {
@@ -525,8 +531,53 @@ func TestVzdumpGateReason_JudgesTheSocketWithoutConnecting(t *testing.T) {
 	if err := os.Chmod(socket, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if got := vzdumpGateReason(socket); got != agentwire.ReasonGateDenied {
+	if got := socketReason(socket); got != agentwire.ReasonGateDenied {
 		t.Errorf("closed socket: %q", got)
+	}
+}
+
+// Une porte qui ne sert pas vzdump (plus ancienne que l'agent) est dite
+// not_implemented ; « hello » ne la réveille qu'une fois par minute.
+func TestGateStatus_AnOldGateIsSaidAndHelloIsAskedOncePerMinute(t *testing.T) {
+	var mu sync.Mutex
+	auditLines := 0
+	options := testGateOptions()
+	options.Served = gate.Served{Dir: filepath.Join(t.TempDir(), "state"), Owner: options.Served.Owner}
+	options.Audit = func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		auditLines++
+		return nil
+	}
+	old := newGateStatus(serveGate(t, options))
+	now := orderNow
+	old.now = func() time.Time { return now }
+	for range 3 {
+		if got := old.vzdumpReason(); got != agentwire.ReasonNotImplemented {
+			t.Fatalf("a gate without vzdump: %q", got)
+		}
+	}
+	// La porte écrit la ligne « answered » après sa réponse : l'agent peut
+	// revenir avant qu'elle soit au journal.
+	auditLinesAre := func(want int) func() bool {
+		return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return auditLines == want
+		}
+	}
+	waittest.Until(t, "2 audit lines: one hello, accepted then answered", auditLinesAre(2))
+	now = now.Add(2 * time.Minute)
+	old.vzdumpReason()
+	waittest.Until(t, "4 audit lines: after a minute the gate is asked again", auditLinesAre(4))
+
+	options.Handlers = map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(nil)}
+	current := newGateStatus(serveGate(t, options))
+	if got := current.vzdumpReason(); got != "" {
+		t.Fatalf("a gate that serves vzdump: %q", got)
+	}
+	if got := newGateStatus("/nulle/part.sock").vzdumpReason(); got != agentwire.ReasonGateMissing {
+		t.Fatalf("no gate: %q", got)
 	}
 }
 
@@ -573,4 +624,43 @@ func TestR_A3_12_TheAgentReportsWhetherItIsWorthRoot(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("agent stopped with %v", err)
 	}
+}
+
+// R-A5-9 : tant que la porte vzdump provisoire tient (sa socket est là), la
+// porte root ne ferme rien : backup.produce est dit indisponible, avant
+// gate_missing, même si la porte root répond ; la socket partie, la raison
+// redevient celle de la porte root.
+func TestProducerReason_SaysTheLegacyGateStillStands(t *testing.T) {
+	legacy, listener := listenOn(t)
+	defer listener.Close()
+	rootGate, rootListener := listenOn(t)
+	defer rootListener.Close()
+
+	status := newGateStatus(socketOfNoGate(t))
+	status.legacySocket = legacy
+	checks := allowAll()
+	checks.lookPath = func(name string) (string, error) { return name, nil }
+	checks.vzdumpGate = status.vzdumpReason
+
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonLegacyGatePresent {
+		t.Errorf("the legacy gate stands, no root gate: %q", got)
+	}
+	status.socket = rootGate
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonLegacyGatePresent {
+		t.Errorf("the legacy gate stands beside the root gate: %q", got)
+	}
+	status.legacySocket = legacy + ".absent"
+	status.socket = socketOfNoGate(t)
+	if got := producerReason(checks, agentpolicy.ProducerProxmoxVzdump); got != agentwire.ReasonGateMissing {
+		t.Errorf("the legacy gate is gone: %q", got)
+	}
+	if !agentwire.IsReportedReason(agentwire.ReasonLegacyGatePresent) {
+		t.Error("legacy_gate_present is not in the closed list of reasons")
+	}
+}
+
+// socketOfNoGate est le chemin d'une socket que personne n'ouvre.
+func socketOfNoGate(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "none.sock")
 }

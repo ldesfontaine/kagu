@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { VerbRequest } from "../api/verbRequests";
-import { addServiceAddress, declareService, revertService, setBaseDomain } from "../lib/verbRequests";
+import { addServiceAddress, declareService, revertService } from "../lib/verbRequests";
 import { VerbRequestsCard } from "./VerbRequestsCard";
 
 const addressRequest: VerbRequest = {
@@ -11,7 +12,9 @@ const addressRequest: VerbRequest = {
   object: { id: "svc_1", name: "wiki" },
   token_name: "agent",
   on_behalf_of: "",
+  erases: false,
   body: { host: "x.autre-domaine.example.org", path: "/" },
+  fields: [],
   declaration: null, adds: null,
   created_at: "2026-10-31T12:00:00Z",
   expires_at: "2026-10-31T12:15:00Z",
@@ -34,8 +37,6 @@ vi.mock("../api/verbRequests", () => ({
   confirmVerbRequest: () => Promise.resolve(),
   rejectVerbRequest: () => Promise.resolve(),
 }));
-// La fenêtre d'une machine se reconnaît à son marqueur : le test ne lit que laquelle s'ouvre.
-vi.mock("./DeleteMachineDialog", () => ({ DeleteMachineDialog: () => <p>machine.delete_name_label</p> }));
 // Le plan d'un retrait de projet se charge par le réseau : hors sujet ici.
 vi.mock("./DeletePlanDialog", () => ({ DeletePlanDialog: () => <p>project.delete_plan</p> }));
 
@@ -59,39 +60,49 @@ test("la confirmation d'une adresse n'ouvre pas la fenêtre d'une machine", () =
 test("la confirmation d'une suppression de machine ouvre encore sa fenêtre", () => {
   shown.requests = [machineRequest];
   shown.confirming = true;
-  expect(renderToStaticMarkup(<VerbRequestsCard />)).toContain("machine.delete_name_label");
+  expect(renderToStaticMarkup(<VerbRequestsCard />)).toContain("verb_request.detail_token");
 });
 
 // Le registre servi au front : chaque verbe à confirmer par un jeton, avec les
 // champs de son corps.
 const verbsFile = import.meta.glob<string>("../../../internal/edge/server/testdata/verbs.golden.json", { eager: true, import: "default", query: "?raw" });
+// Ces verbes ont leur propre confirmation : leur diff, leur plan ou leurs « ajouts » parlent déjà de ce qui change.
+const dedicatedConfirmations = [declareService, revertService, "catalog.install", "project.delete", "environment.delete"];
 const confirmable = (JSON.parse(Object.values(verbsFile)[0] ?? "") as { verbs: { id: string; level: number; token: boolean; body: string[] }[] }).verbs.filter(
   (verb) => verb.level >= 2 && verb.token,
 );
 
-const dedicatedPhrases = [addServiceAddress, setBaseDomain, "machine.delete"];
-
-test("R-A4-7 : chaque verbe à confirmer cite chaque champ de son corps avec son libellé, et seule machine.delete ouvre la fenêtre d'une machine", () => {
+test("R-G2-2 : la confirmation d'une demande montre le verbe, la cible, chaque champ avec son libellé, le jeton, pour qui et le temps restant", () => {
   expect(confirmable.length).toBeGreaterThan(0);
   for (const verb of confirmable) {
-    const body = Object.fromEntries(verb.body.map((field) => [field, `valeur-${field}`]));
-    shown.requests = [{ ...addressRequest, verb: verb.id, object: { id: "o1", name: "cible" }, body }];
-    shown.confirming = false;
-    const row = renderToStaticMarkup(<VerbRequestsCard />);
+    const fields = verb.body.map((name) => ({ name, label: `libelle-${name}`, value: `valeur-${name}` }));
+    shown.requests = [{ ...addressRequest, verb: verb.id, object: { id: "o1", name: "cible" }, body: {}, fields, on_behalf_of: "alice" }];
     shown.confirming = true;
     const confirmation = renderToStaticMarkup(<VerbRequestsCard />);
-    for (const field of verb.body) {
-      // Une phrase propre à l'écran (adresse, machine) dit déjà ses champs par ses propres clés ;
-      // tout autre verbe passe par le repli, qui les libelle un à un.
-      if (!dedicatedPhrases.includes(verb.id)) {
-        expect(row, `${verb.id} : ${field}`).toContain(`verb_field.${field}`);
+    for (const field of fields) {
+      if (dedicatedConfirmations.includes(verb.id)) {
+        continue;
       }
-      if (verb.id !== "machine.delete") {
-        expect(row, `${verb.id} : ${field}`).toContain(`valeur-${field}`);
+      expect(confirmation, `${verb.id} : ${field.name}`).toContain(field.label);
+      expect(confirmation, `${verb.id} : ${field.name}`).toContain(field.value);
+    }
+    if (!dedicatedConfirmations.includes(verb.id)) {
+      for (const marker of ["verb_request.detail_verb", "verb_request.detail_for", "verb_request.detail_expiry", verb.id, "agent", "alice"]) {
+        expect(confirmation, `${verb.id} : ${marker}`).toContain(marker);
       }
     }
-    expect(confirmation.includes("machine.delete_name_label"), verb.id).toBe(verb.id === "machine.delete");
   }
+});
+
+test("R-G2-2 : un verbe que le registre ne connaît plus montre son corps brut", () => {
+  shown.requests = [{ ...addressRequest, verb: "verb.retired", body: { snapshot: "abc" }, fields: [] }];
+  shown.confirming = true;
+  expect(renderToStaticMarkup(<VerbRequestsCard />)).toContain("{&quot;snapshot&quot;:&quot;abc&quot;}");
+});
+
+test("R-G2-2 : la carte n'importe plus la fenêtre d'une machine", () => {
+  const source = readFileSync(new URL("./VerbRequestsCard.tsx", import.meta.url), "utf8");
+  expect(source).not.toContain("DeleteMachineDialog");
 });
 
 test("la confirmation d'un fichier déclaré montre la différence ligne par ligne et le secret cité", () => {

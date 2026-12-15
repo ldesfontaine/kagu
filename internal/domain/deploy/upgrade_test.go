@@ -707,7 +707,7 @@ func TestDeployImages_APinnedUnitMovesWithItsNewDigest(t *testing.T) {
 
 	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{
 		appUnitID: {Version: "29.0.5", Digest: newDigest}, dbUnitID: {Version: "16.5"},
-	}, operatorOrigin)
+	}, "", operatorOrigin)
 
 	if err != nil || run.Kind != agentwire.KindDockerUpdate {
 		t.Fatalf("run %+v, err %v", run, err)
@@ -759,7 +759,7 @@ func TestDeployImages_TheOriginIsTheAuthorOfTheRelease(t *testing.T) {
 	ci := audit.API("tok_ci", "ci-wiki", "")
 
 	if _, err := service.DeployImages(operator(), serviceID,
-		map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, ci); err != nil {
+		map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, "", ci); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.releases[0]; got.ActorKind != string(audit.ActorAPI) || got.ActorName != ci.WrittenName() {
@@ -774,7 +774,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 	var runs *fakeRuns
 	service, w := upgradeBench(t, func(_ *world, _ *fakeMachines, found *fakeRuns) { runs = found })
 	images := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}
-	first, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
+	first, err := service.DeployImages(context.Background(), serviceID, images, "", operatorOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -788,7 +788,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 		},
 	} {
 		settle()
-		again, err := service.DeployImages(context.Background(), serviceID, images, operatorOrigin)
+		again, err := service.DeployImages(context.Background(), serviceID, images, "", operatorOrigin)
 		if err != nil || again.ID != first.ID {
 			t.Fatalf("%s: run %q, err %v, want %q", name, again.ID, err, first.ID)
 		}
@@ -800,7 +800,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 	// Une autre empreinte n'est pas le même appel : le service est libre, un
 	// second ordre part.
 	other := map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: "sha256:" + strings.Repeat("1", 64)}}
-	if again, err := service.DeployImages(context.Background(), serviceID, other, operatorOrigin); err != nil || again.ID == "" || len(w.releases) != 3 {
+	if again, err := service.DeployImages(context.Background(), serviceID, other, "", operatorOrigin); err != nil || again.ID == "" || len(w.releases) != 3 {
 		t.Fatalf("another digest: %+v %v, releases %d", again, err, len(w.releases))
 	}
 }
@@ -810,7 +810,7 @@ func TestR_D8_5_ReplayingTheSameImagesReturnsTheSameRun(t *testing.T) {
 func TestR_D2_2_AnOfflineMachineWritesNothing(t *testing.T) {
 	service, w := upgradeBench(t, func(_ *world, machines *fakeMachines, _ *fakeRuns) { machines.status.Online = false })
 
-	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, operatorOrigin)
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{dbUnitID: {Version: "16.5"}}, "", operatorOrigin)
 
 	if !errors.Is(err, action.ErrMachineOffline) || !refusal.IsConflict(err) {
 		t.Fatalf("got %v", err)
@@ -831,7 +831,7 @@ func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) 
 		want   error
 	}{
 		"no unit":           {map[string]deploy.Image{}, directory.ErrVersionInvalid},
-		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, directory.ErrUnitNotFound},
+		"unknown unit":      {map[string]deploy.Image{"unt_inconnue": {Version: "1.0"}}, deploy.ErrUnitUnknown},
 		"empty version":     {map[string]deploy.Image{dbUnitID: {}}, directory.ErrVersionInvalid},
 		"latest":            {map[string]deploy.Image{dbUnitID: {Version: "latest"}}, directory.ErrVersionLatest},
 		"a digest as tag":   {map[string]deploy.Image{dbUnitID: {Version: "16.5@" + newDigest}}, directory.ErrVersionInvalid},
@@ -843,7 +843,7 @@ func TestDeployImages_RefusesAHostileOrUnknownImageWithoutWriting(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			service, w := upgradeBench(t, nil)
 
-			run, err := service.DeployImages(context.Background(), serviceID, c.images, operatorOrigin)
+			run, err := service.DeployImages(context.Background(), serviceID, c.images, "", operatorOrigin)
 
 			if !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
@@ -861,7 +861,7 @@ func TestDeployImages_AnUndeliveredOrderPutsThePinsBack(t *testing.T) {
 	service, w := upgradeBench(t, func(w *world, _ *fakeMachines, _ *fakeRuns) { w.undelivered = true })
 	oldDigest := nextcloud().Units[0].Digest
 
-	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, operatorOrigin)
+	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, "", operatorOrigin)
 
 	if err != nil || run.State != action.StateFailed || run.Reason != action.ReasonUndelivered {
 		t.Fatalf("run %+v, err %v", run, err)
@@ -878,7 +878,7 @@ func TestDeployImages_AnUndeliveredOrderPutsThePinsBack(t *testing.T) {
 // DeployImages « service.deploy », Upgrade « upgrade ».
 func TestR_AUDIT_ImagesAnnouncementNamesTheCaller(t *testing.T) {
 	service, w := upgradeBench(t, nil)
-	if _, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, operatorOrigin); err != nil {
+	if _, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{appUnitID: {Version: "29.0.5", Digest: newDigest}}, "", operatorOrigin); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.announcedVia; len(got) != 1 || got[0] != directory.ViaServiceDeploy {
@@ -903,7 +903,7 @@ func TestSettleUpdate_PutsEveryImageBackWhenRefused(t *testing.T) {
 	run, err := service.DeployImages(context.Background(), serviceID, map[string]deploy.Image{
 		appUnitID: {Version: before[0].Version, Digest: newDigest},
 		dbUnitID:  {Version: "16.5"},
-	}, operatorOrigin)
+	}, "", operatorOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -936,5 +936,21 @@ func TestR_D3_8_AnUpgradeIsNotRefusedOnAVariableNeverSeen(t *testing.T) {
 	}
 	if len(w.sentJSON) != 1 {
 		t.Fatalf("%d orders left, want 1", len(w.sentJSON))
+	}
+}
+
+// Les images d'un jeton se disent par nom d'unité ; un nom que le service ne
+// déclare pas est refusé, et aucun ne passe pour un identifiant.
+func TestImagesOfUnitNames_TranslatesNamesAndRefusesAnUnknownOne(t *testing.T) {
+	_, w := upgradeBench(t, nil)
+
+	got, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{"db": {Version: "16.5"}})
+	if err != nil || len(got) != 1 || got[dbUnitID].Version != "16.5" {
+		t.Fatalf("by name: %v, %v", got, err)
+	}
+	for _, name := range []string{"cache", dbUnitID} {
+		if _, err := deploy.ImagesOfUnitNames(w.service, map[string]deploy.Image{name: {Version: "1.0"}}); !errors.Is(err, deploy.ErrUnitUnknown) {
+			t.Errorf("%q: got %v, want ErrUnitUnknown", name, err)
+		}
 	}
 }

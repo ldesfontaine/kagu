@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -296,16 +297,16 @@ func TestR_C1_12_OnlyAVersionOfTheSameRepositoryActsAtLevelOne(t *testing.T) {
 // même redéfinition est toujours une demande.
 func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 	b := newDeclareBench(t)
-	noExpiry := 0
+	weekLived := 7
 	requests := map[string]apitoken.Request{
 		"every verb":       {Verbs: allVerbIDs()},
-		"no expiry":        {Verbs: []string{verb.DeclareService}, Days: &noExpiry},
+		"one week":         {Verbs: []string{verb.DeclareService}, Days: &weekLived},
 		"reach of machine": {Verbs: []string{verb.DeclareService}, Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}}},
 		"reach of guests":  {Verbs: []string{verb.DeclareService}, Reach: apitoken.Reach{OnlyGuests: true, Guests: []int{200}}},
 	}
 	redefinition := b.redefinitions()["another repository"]
 	for label, request := range requests {
-		request.Name, request.Scope = label, apitoken.ScopeWrite
+		request.Name, request.Client, request.Scope = label, "test", apitoken.ScopeWrite
 		bearer, _, err := b.apiTokens.Create(context.Background(), request)
 		if err != nil {
 			t.Fatal(err)
@@ -327,7 +328,7 @@ func TestR_GESTE_5_NoTokenSettingLiftsTheBound(t *testing.T) {
 func TestR_A4_14_NoTokenVerbReachesAServiceOfSocleOrThatProvidesProxyOrSSO(t *testing.T) {
 	b := newDeclareBench(t)
 	limited, _, err := b.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeclareService},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{verb.DeclareService},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {
@@ -674,5 +675,36 @@ func TestR_GESTE_5_AGeneratedVariableFromATokenIsARequest(t *testing.T) {
 	}
 	if now := b.declaration(t, b.blog); len(now.Variables) != 1 || now.Variables[0].Name != "API_KEY" {
 		t.Fatalf("a typed variable was not applied: %+v", now.Variables)
+	}
+}
+
+// S-6 : soixante-quatre variables de 256 octets s'affichent une à une, sans
+// qu'aucune ne soit coupée.
+func TestS_6_ACutValueSaysItIsCut(t *testing.T) {
+	env := map[string]string{}
+	for index := range 64 {
+		env[fmt.Sprintf("KEY_%02d", index)] = strings.Repeat("x", 256)
+	}
+	added := directory.ServiceDefinition{Units: []directory.UnitDefinition{{Name: "db", Image: "postgres", Version: "16", Env: env}}}
+	_, redefines := directory.Classify(directory.ServiceDefinition{}, added)
+	var lines int
+	for _, field := range declarationFieldsJSON(redefines) {
+		if strings.HasPrefix(field.Field, "units[db].env[") {
+			lines++
+			if field.AfterCut != 0 || len(field.After) != 256 {
+				t.Fatalf("%s cut: %d hidden, %d kept", field.Field, field.AfterCut, len(field.After))
+			}
+		}
+	}
+	if lines != 64 {
+		t.Fatalf("%d env lines, want 64", lines)
+	}
+}
+
+func TestS_6_AValueBeyondTheBoundCarriesTheHiddenBytes(t *testing.T) {
+	long := strings.Repeat("y", maxDeclarationValueBytes+100)
+	shown := declarationFieldsJSON([]directory.Field{{Name: "env", After: long}})
+	if len(shown[0].After) != maxDeclarationValueBytes || shown[0].AfterCut != 100 || shown[0].BeforeCut != 0 {
+		t.Fatalf("kept %d, hidden %d/%d", len(shown[0].After), shown[0].BeforeCut, shown[0].AfterCut)
 	}
 }

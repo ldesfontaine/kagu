@@ -179,3 +179,48 @@ func readSmall(file io.Reader, name string) ([]byte, error) {
 	}
 	return content, nil
 }
+
+var (
+	// ErrVersionMismatch : la version signée n'est pas celle qu'on demandait.
+	ErrVersionMismatch = refusal.Conflict("release.version_mismatch", "release: the signed version is not the one asked")
+	// ErrBelowFloor : la version signée est sous le plancher de sécurité.
+	ErrBelowFloor = refusal.Conflict("release.below_floor", "release: the version is below the release floor")
+	// ErrDowngrade : la version signée n'est pas plus récente que celle en place.
+	ErrDowngrade = refusal.Conflict("release.downgrade", "release: the version is not newer than the one in place")
+)
+
+// Rule est ce qu'une version signée doit satisfaire avant d'être posée :
+// la même pour l'agent qui se met à jour et pour la copie de root (R-DROIT-10).
+type Rule struct {
+	// Asked : la version demandée, « vX.Y.Z » ; vide, n'importe laquelle.
+	Asked string
+	// Floor : le plancher noté (R-B2-11) ; zéro, aucun.
+	Floor Version
+	// InPlace : la version déjà posée, si on la connaît (HasInPlace) ; une
+	// version propre illisible (un binaire de développement) ne la pose pas :
+	// la mise à jour la corrige.
+	InPlace    Version
+	HasInPlace bool
+	// SameIsEnough : la même version passe (une copie que rien ne tient en
+	// marche) ; sinon, seule une version plus récente.
+	SameIsEnough bool
+}
+
+// Admit juge la version signée contre la règle, dans cet ordre : la version
+// demandée, le plancher (sa raison compte plus que celle de descendre), puis
+// la version en place.
+func (release Release) Admit(rule Rule) error {
+	if rule.Asked != "" && release.Version.String() != rule.Asked {
+		return fmt.Errorf("%w: signed %s, asked %s", ErrVersionMismatch, release.Version, rule.Asked)
+	}
+	if IsBelowFloor(release.Version, rule.Floor) {
+		return fmt.Errorf("%w: %s is below %s", ErrBelowFloor, release.Version, rule.Floor)
+	}
+	if !rule.HasInPlace {
+		return nil
+	}
+	if compared := release.Version.Compare(rule.InPlace); compared < 0 || (compared == 0 && !rule.SameIsEnough) {
+		return fmt.Errorf("%w: %s against %s", ErrDowngrade, release.Version, rule.InPlace)
+	}
+	return nil
+}

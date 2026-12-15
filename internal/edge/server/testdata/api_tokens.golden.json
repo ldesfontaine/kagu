@@ -3,23 +3,28 @@
     {
       "id": "ID",
       "name": "mcp-maison",
+      "client": "test",
       "masked": "kg_MASKED…",
       "scope": "read",
+      "usage": "agent",
       "created_at": "2026-09-12T12:00:00Z",
       "expires_at": "2026-12-11T12:00:00Z",
       "last_used_at": null,
+      "narrowed_at": null,
       "verbs": [],
       "machines": null,
-      "guests": null
+      "guests": null,
+      "environments": null,
+      "services": null,
+      "requests_suspended_at": null
     }
   ],
   "limit": 16,
   "lifetimes": {
     "days": [
+      7,
       30,
-      90,
-      365,
-      0
+      90
     ],
     "default_days": 90
   },
@@ -161,6 +166,14 @@
       "confirm": false
     },
     {
+      "id": "environment.copy",
+      "label": "api_token.verb_environment_copy",
+      "summary": "api_token.verb_environment_copy_text",
+      "reverse": "environment.delete",
+      "level": 1,
+      "confirm": false
+    },
+    {
       "id": "environment.delete",
       "label": "api_token.verb_environment_delete",
       "summary": "api_token.verb_environment_delete_text",
@@ -212,6 +225,14 @@
       "id": "service.revert",
       "label": "api_token.verb_service_revert",
       "summary": "api_token.verb_service_revert_text",
+      "reverse": "service.deploy",
+      "level": 1,
+      "confirm": false
+    },
+    {
+      "id": "service.deploy",
+      "label": "api_token.verb_service_deploy",
+      "summary": "api_token.verb_service_deploy_text",
       "reverse": "service.revert",
       "level": 1,
       "confirm": false
@@ -354,6 +375,8 @@
       "name": "vps-paris-1"
     }
   ],
+  "environments": [],
+  "services": [],
   "env": {
     "kagu_url": "http://example.com:80",
     "mcp_host": "example.com"

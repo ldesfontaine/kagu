@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -359,7 +360,7 @@ func TestVerbRequests_AReachLimitedTokenCannotAskForAnotherMachine(t *testing.T)
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	cleartext, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"},
+		Client: "test", Name: "limité", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{"local"}},
 	})
 	if err != nil {
@@ -549,7 +550,7 @@ func TestR_A4_16(t *testing.T) {
 		server.enroll(t, "vps-paris-1", remoteID)
 		days := 30
 		bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-			Name: "court", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}, Days: &days,
+			Client: "test", Name: "court", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}, Days: &days,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -676,5 +677,89 @@ func TestR_GESTE_8(t *testing.T) {
 				t.Fatal("the refused request still waits")
 			}
 		})
+	}
+}
+
+// R-A4-7 : la demande d'une restauration montre l'instantané et le chemin que
+// le jeton a posés, chacun avec son libellé ; un verbe que le registre ne
+// connaît plus n'a aucun champ libellé, l'écran montre son corps brut.
+func TestR_A4_7(t *testing.T) {
+	server := newTestServer(t)
+	_, token := server.issueWriteToken(t, "agent", verb.RestoreResticBackup)
+	file := func(id, body string) {
+		t.Helper()
+		_, err := server.requests.Submit(context.Background(), verbrequest.Submission{
+			Verb: id, ObjectName: "nas", Params: map[string]string{"id": remoteID, "backup": "b1"}, Body: body,
+			TokenID: token.ID, TokenName: token.Name,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	file(verb.RestoreResticBackup, `{"path":"/srv/copie","snapshot":"abc123"}`)
+	file("verb.retired", `{"secret":"x"}`)
+	file(verb.AddServiceAddress, `{"path":"/","host":"x.example.org"}`)
+
+	byVerb := map[string]verbRequestJSON{}
+	for _, request := range server.pendingRequests(t) {
+		byVerb[request.Verb] = request
+	}
+	restore := byVerb[verb.RestoreResticBackup].Fields
+	want := []verbRequestFieldJSON{{Name: "snapshot", Label: "Instantané", Value: "abc123"}, {Name: "path", Label: "Chemin", Value: "/srv/copie"}}
+	if !slices.Equal(restore, want) {
+		t.Errorf("restore fields %+v, want %+v", restore, want)
+	}
+	address := byVerb[verb.AddServiceAddress].Fields
+	wantAddress := []verbRequestFieldJSON{{Name: "host", Label: "Hôte", Value: "x.example.org"}, {Name: "path", Label: "Chemin", Value: "/"}}
+	if !slices.Equal(address, wantAddress) {
+		t.Errorf("address fields %+v, want %+v", address, wantAddress)
+	}
+	retired := byVerb["verb.retired"]
+	if len(retired.Fields) != 0 || string(retired.Body) != `{"secret":"x"}` {
+		t.Errorf("a verb the registry does not know: fields %+v, body %s", retired.Fields, retired.Body)
+	}
+}
+
+// R-G2-9 : trois demandes refusées par la personne suspendent le jeton ; la
+// quatrième reçoit 429 verb_request.suspended ; « Relancer » la laisse passer.
+// Un jeton ne se relance pas lui-même, et la ligne du jeton dit la suspension.
+func TestR_G2_9_ThreeRefusalsSuspendTheTokenUntilTheOperatorResumesIt(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	bearer, token := server.issueWriteToken(t, "agent", "machine.delete")
+	for range verbrequest.SuspendAfterRefusals {
+		reply := server.askDeletion(t, bearer, remoteID)
+		if got := callAPI(server.Server, http.MethodPost, "/api/verb-requests/"+reply.RequestID+"/actions/reject", nil); got.Code != http.StatusNoContent {
+			t.Fatalf("reject: %d %s", got.Code, got.Body.String())
+		}
+	}
+
+	got := callBearerBody(server.Server, http.MethodDelete, "/api/machines/"+remoteID, bearer, "")
+	if got.Code != http.StatusTooManyRequests || !strings.Contains(got.Body.String(), "verb_request.suspended") {
+		t.Fatalf("fourth request: %d %s", got.Code, got.Body.String())
+	}
+	if len(server.pendingRequests(t)) != 0 {
+		t.Fatal("a suspended token filed a request")
+	}
+	listed := callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil)
+	if !strings.Contains(listed.Body.String(), `"requests_suspended_at":"`) {
+		t.Fatalf("the token line does not say the suspension: %s", listed.Body.String())
+	}
+
+	resumePath := "/api/settings/api-tokens/" + token.ID + "/actions/resume-requests"
+	if byToken := callBearerBody(server.Server, http.MethodPost, resumePath, bearer, ""); byToken.Code != http.StatusForbidden {
+		t.Fatalf("a token resumed itself: %d", byToken.Code)
+	}
+	before := server.latestAuditID(t)
+	if resumed := callAPI(server.Server, http.MethodPost, resumePath, nil); resumed.Code != http.StatusNoContent {
+		t.Fatalf("resume: %d %s", resumed.Code, resumed.Body.String())
+	}
+	if events := server.auditSince(t, before); len(events) != 1 || events[0].Action != audit.VerbResume || events[0].ObjectID != token.ID {
+		t.Fatalf("audit %+v, want a single resume", events)
+	}
+	server.askDeletion(t, bearer, remoteID)
+
+	if unknown := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/inconnu/actions/resume-requests", nil); unknown.Code != http.StatusNotFound {
+		t.Fatalf("unknown token: %d", unknown.Code)
 	}
 }

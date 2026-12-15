@@ -216,6 +216,14 @@ func (s *Server) catalogAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
+	if token, limited := limitedTokenFrom(r.Context()); limited {
+		response, err := s.countsInReach(r.Context(), s.newScopeJudge(r.Context(), token.Reach))
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		s.writeAPI(w, http.StatusOK, response)
+		return
+	}
 	response, err := s.countsOf(r.Context())
 	if s.failed(w, r, err, nil) {
 		return

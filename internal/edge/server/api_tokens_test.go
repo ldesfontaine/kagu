@@ -23,18 +23,28 @@ import (
 // regarde ce que le jeton ouvre, pas comment on le crée.
 func (ts *testServer) issueAPIToken(t *testing.T, name string) string {
 	t.Helper()
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return cleartext
 }
 
+// issue tire un jeton en écriture pour ces verbes et cette portée.
+func (ts *testServer) issue(t *testing.T, name string, verbs []string, reach apitoken.Reach) string {
+	t.Helper()
+	bearer, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: verbs, Reach: reach})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bearer
+}
+
 // issueReadToken tire un jeton en lecture à qui l'opérateur a coché des cases
 // de lecture (R-A4-2) : « la lecture » seule ne les donne pas.
 func (ts *testServer) issueReadToken(t *testing.T, name string, boxes ...string) string {
 	t.Helper()
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Verbs: boxes})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Verbs: boxes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +60,7 @@ func (ts *testServer) issueEveryVerbToken(t *testing.T, name string) string {
 	for _, offered := range verb.Default.OpenToTokens() {
 		every = append(every, offered.ID)
 	}
-	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Name: name, Scope: apitoken.ScopeWrite, Verbs: every})
+	cleartext, _, err := ts.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: name, Scope: apitoken.ScopeWrite, Verbs: every})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +164,7 @@ func TestAPIToken_AllowlistNamesRealRoutes(t *testing.T) {
 		if !real[entry] {
 			t.Errorf("%q is not a route of the server", entry)
 		}
-		if !strings.HasPrefix(entry, "GET /api/") {
+		if !strings.HasPrefix(entry, "GET /api/") && !strings.HasPrefix(entry, "POST /api/") {
 			t.Errorf("%q: a token opens reads of the API only", entry)
 		}
 	}
@@ -191,7 +201,7 @@ func TestAPIToken_Invalid_401AndRateLimited(t *testing.T) {
 func TestAPIToken_RevokedOrExpiredIsRefused(t *testing.T) {
 	server := newTestServer(t)
 	ctx := context.Background()
-	revoked, token, err := server.apiTokens.Create(ctx, apitoken.Request{Name: "à révoquer"})
+	revoked, token, err := server.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "à révoquer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +215,7 @@ func TestAPIToken_RevokedOrExpiredIsRefused(t *testing.T) {
 		t.Fatalf("revoked: %d", got.Code)
 	}
 	thirty := 30
-	expiring, _, err := server.apiTokens.Create(ctx, apitoken.Request{Name: "court", Days: &thirty})
+	expiring, _, err := server.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "court", Days: &thirty})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +281,10 @@ func TestAPIToken_ReadsAreRedacted(t *testing.T) {
 		}
 		if got.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", path, got.Code, got.Body.String())
+		}
+		if asToken && strings.Contains(got.Header().Get("Content-Type"), "json") {
+			// Les marques ont leurs tests : ici, la rédaction se lit sur le texte.
+			return string(plainJSON(t, got.Body.String()))
 		}
 		return got.Body.String()
 	}
@@ -340,7 +354,7 @@ func TestAPIToken_ReadsAreRedacted(t *testing.T) {
 // borné, lu seulement sous un jeton.
 func TestAPIToken_ActorIsAPI(t *testing.T) {
 	server := newTestServer(t)
-	cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Name: "acteur"})
+	cleartext, token, err := server.apiTokens.Create(context.Background(), apitoken.Request{Client: "test", Name: "acteur"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,13 +418,13 @@ func TestAPIToken_OnBehalfOfIsIgnoredUnderBasic(t *testing.T) {
 // offertes et le bloc .env tiré de l'adresse d'écoute.
 func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	server := newTestServer(t)
-	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Name: "mcp-maison"})
+	created := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", apiTokenRequest{Client: "test", Name: "mcp-maison"})
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
 	var body apiTokenCreated
 	decodeAPI(t, created, &body)
-	if !strings.HasPrefix(body.Token, "kgk_") || body.Item.Scope != "read" || body.Item.ExpiresAt == nil {
+	if !strings.HasPrefix(body.Token, "kgk_") || body.Item.Scope != "read" || body.Item.ExpiresAt.IsZero() {
 		t.Fatalf("created %+v", body)
 	}
 	listed := callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil)
@@ -422,13 +436,28 @@ func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 	if len(list.Tokens) != 1 || list.Limit != apitoken.MaxTokens || !strings.Contains(listed.Body.String(), `"`+brand.ID+`_url":"http://example.com:80"`) {
 		t.Fatalf("list %+v", list)
 	}
-	for _, request := range []apiTokenRequest{{Name: ""}, {Name: "ok", Scope: "admin"}, {Name: "ok", ExpiresInDays: new(7)}} {
+	for _, request := range []apiTokenRequest{{Client: "test", Name: ""}, {Client: "test", Name: "ok", Scope: "admin"}, {Client: "test", Name: "ok", ExpiresInDays: new(365)}, {Client: "test", Name: "ok", ExpiresInDays: new(0)}} {
 		if got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens", request); got.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%+v: %d %s", request, got.Code, got.Body.String())
 		}
 	}
 	if got := callAPI(server.Server, http.MethodDelete, "/api/settings/api-tokens/"+body.Item.ID, nil); got.Code != http.StatusNoContent {
 		t.Fatalf("revoke: %d %s", got.Code, got.Body.String())
+	}
+	// « Tout révoquer » : tous les jetons vivants d'un coup, et le nombre.
+	for _, name := range []string{"un", "deux"} {
+		server.issueAPIToken(t, name)
+	}
+	var revoked revokedAPITokensResponse
+	all := callAPI(server.Server, http.MethodDelete, "/api/settings/api-tokens", nil)
+	decodeAPI(t, all, &revoked)
+	if all.Code != http.StatusOK || revoked.Revoked != 2 {
+		t.Fatalf("revoke all: %d %s", all.Code, all.Body.String())
+	}
+	var after apiTokensResponse
+	decodeAPI(t, callAPI(server.Server, http.MethodGet, "/api/settings/api-tokens", nil), &after)
+	if len(after.Tokens) != 0 {
+		t.Fatalf("tokens left after revoke all: %+v", after.Tokens)
 	}
 	if got := callBearer(server.Server, "/api/counts", body.Token); got.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked token: %d", got.Code)

@@ -64,6 +64,20 @@
       "box": false
     },
     {
+      "id": "machine.diagnosis.read",
+      "route": "GET /api/machines/{id}/diagnosis",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
+      "id": "service.diagnosis.read",
+      "route": "GET /api/services/{id}/diagnosis",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
       "id": "enrollment.progress.read",
       "route": "GET /api/machines/tokens/{id}/progress",
       "level": 0,
@@ -295,6 +309,13 @@
       "box": false
     },
     {
+      "id": "run.read",
+      "route": "GET /api/actions/{id}",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
       "id": "agent.updates.read",
       "route": "GET /api/agent-updates",
       "level": 0,
@@ -318,6 +339,34 @@
     {
       "id": "token.verbs.read",
       "route": "GET /api/token/verbs",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
+      "id": "gestures.read",
+      "route": "GET /api/gestures",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
+      "id": "service.address.check",
+      "route": "POST /api/directory/services/{id}/addresses/actions/check",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
+      "id": "catalog.list",
+      "route": "GET /api/catalog",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
+      "id": "catalog.model.read",
+      "route": "GET /api/catalog/{name}",
       "level": 0,
       "token": true,
       "box": false
@@ -456,8 +505,8 @@
       "box": false
     },
     {
-      "id": "service.address.check",
-      "route": "POST /api/directory/services/{id}/addresses/actions/check",
+      "id": "service.model_update.read",
+      "route": "GET /api/directory/services/{id}/model-update",
       "level": 0,
       "token": false,
       "box": false
@@ -507,6 +556,13 @@
     {
       "id": "environment.delete_plan.read",
       "route": "GET /api/environments/{id}/delete-plan",
+      "level": 0,
+      "token": false,
+      "box": false
+    },
+    {
+      "id": "environment.copy_plan.read",
+      "route": "GET /api/environments/{id}/copy-plan",
       "level": 0,
       "token": false,
       "box": false
@@ -703,20 +759,6 @@
     {
       "id": "backups.list",
       "route": "GET /api/backups",
-      "level": 0,
-      "token": false,
-      "box": false
-    },
-    {
-      "id": "catalog.list",
-      "route": "GET /api/catalog",
-      "level": 0,
-      "token": false,
-      "box": false
-    },
-    {
-      "id": "catalog.model.read",
-      "route": "GET /api/catalog/{name}",
       "level": 0,
       "token": false,
       "box": false
@@ -946,6 +988,16 @@
       ]
     },
     {
+      "id": "service.model.update",
+      "route": "POST /api/directory/services/{id}/actions/update-model",
+      "reverse": "",
+      "level": 3,
+      "token": false,
+      "body": [
+        "version"
+      ]
+    },
+    {
       "id": "service.discard",
       "route": "DELETE /api/directory/services/{id}",
       "reverse": "",
@@ -1051,6 +1103,18 @@
       ]
     },
     {
+      "id": "environment.copy",
+      "route": "POST /api/environments/{id}/actions/copy",
+      "reverse": "environment.delete",
+      "level": 1,
+      "token": true,
+      "body": [
+        "name",
+        "machine_id",
+        "plan_hash"
+      ]
+    },
+    {
       "id": "environment.delete",
       "route": "DELETE /api/environments/{id}",
       "reverse": "",
@@ -1114,11 +1178,22 @@
     {
       "id": "service.revert",
       "route": "POST /api/directory/services/{id}/actions/revert",
-      "reverse": "service.revert",
+      "reverse": "service.deploy",
       "level": 1,
       "token": true,
       "body": [
         "number"
+      ]
+    },
+    {
+      "id": "service.deploy",
+      "route": "POST /api/directory/services/{id}/actions/deploy",
+      "reverse": "service.revert",
+      "level": 1,
+      "token": true,
+      "body": [
+        "units",
+        "label"
       ]
     },
     {
@@ -1332,7 +1407,9 @@
         "expires_in_days",
         "verbs",
         "machines",
-        "guests"
+        "guests",
+        "environments",
+        "services"
       ]
     },
     {
@@ -1343,12 +1420,30 @@
       "token": false,
       "body": [
         "machines",
-        "guests"
+        "guests",
+        "environments",
+        "services"
       ]
     },
     {
       "id": "api_token.revoke",
       "route": "DELETE /api/settings/api-tokens/{id}",
+      "reverse": "",
+      "level": 3,
+      "token": false,
+      "body": []
+    },
+    {
+      "id": "api_token.requests.resume",
+      "route": "POST /api/settings/api-tokens/{id}/actions/resume-requests",
+      "reverse": "",
+      "level": 3,
+      "token": false,
+      "body": []
+    },
+    {
+      "id": "api_token.revoke_all",
+      "route": "DELETE /api/settings/api-tokens",
       "reverse": "",
       "level": 3,
       "token": false,
@@ -1487,17 +1582,6 @@
       "level": 3,
       "token": false,
       "body": []
-    },
-    {
-      "id": "service.deploy",
-      "route": "POST /api/directory/services/{id}/actions/deploy",
-      "reverse": "",
-      "level": 3,
-      "token": false,
-      "body": [
-        "label",
-        "without_backup"
-      ]
     },
     {
       "id": "service.redeploy",

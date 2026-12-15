@@ -94,6 +94,10 @@
       "route": "POST /api/directory/projects/{id}/environments"
     },
     {
+      "id": "environment.copy",
+      "route": "POST /api/environments/{id}/actions/copy"
+    },
+    {
       "id": "environment.delete",
       "route": "DELETE /api/environments/{id}"
     },
@@ -120,6 +124,10 @@
     {
       "id": "service.revert",
       "route": "POST /api/directory/services/{id}/actions/revert"
+    },
+    {
+      "id": "service.deploy",
+      "route": "POST /api/directory/services/{id}/actions/deploy"
     },
     {
       "id": "service.keep",

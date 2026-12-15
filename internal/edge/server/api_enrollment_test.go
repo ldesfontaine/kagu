@@ -139,6 +139,10 @@ func TestAPI_Reenroll_IssuesATokenForTheSameMachine(t *testing.T) {
 	if response.Name != "vps-paris-1" || !tokenValue.MatchString(response.Token) || !strings.HasSuffix(response.Command, " --rights observe") || !slices.Equal(response.ReenrollLines, machine.ReenrollLines()) {
 		t.Fatalf("token response %+v", response)
 	}
+	// Une machine qui revient n'est pas une VM neuve : pas de cloud-init.
+	if response.CloudInit != "" {
+		t.Fatalf("a re-enrollment offered a cloud-init block: %q", response.CloudInit)
+	}
 	pending, _ := server.machines.PendingTokens(context.Background())
 	if len(pending) != 1 || pending[0].MachineID != remoteID {
 		t.Fatalf("pending %+v", pending)
@@ -172,7 +176,7 @@ func TestAPI_TokenProgress_TheTileThenTheSheetReadTheSameSteps(t *testing.T) {
 	}
 	var tile arrivalJSON
 	read := callBearer(server.Server, "/api/machines/tokens/"+token.ID+"/progress", server.issueAPIToken(t, "mcp-maison"))
-	decodeAPI(t, read, &tile)
+	decodePlainAPI(t, read, &tile)
 	if tile.State != machine.ArrivalPending || len(tile.Steps) != 1 || tile.Steps[0].Detail != "Debian 12, amd64" || strings.Contains(read.Body.String(), cleartext) {
 		t.Fatalf("progress %s", read.Body.String())
 	}

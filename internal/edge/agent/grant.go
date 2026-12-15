@@ -174,7 +174,7 @@ func changePolicy(opts PolicyOptions, verb string, plan systemPlan, change func(
 		return PolicyChange{}, err
 	}
 	defer dir.Close()
-	unlock, err := lockFile(dir, policyLockFile, nil)
+	unlock, err := fsx.Lock(dir, policyLockFile, nil)
 	if err != nil {
 		return PolicyChange{}, err
 	}

@@ -47,18 +47,28 @@ func init() {
 		},
 		{
 			ID: "api_token.create", Route: "POST /api/settings/api-tokens",
-			Body:  []string{"name", "scope", "expires_in_days", "verbs", "machines", "guests"},
+			Body:  []string{"name", "scope", "expires_in_days", "verbs", "machines", "guests", "environments", "services"},
 			Label: "api_token.verb_api_token_create", Summary: "api_token.verb_api_token_create_text",
 			Reason: access, Audit: audit.APITokenCreate,
 		},
 		{
-			ID: "api_token.reach.set", Route: "PUT /api/settings/api-tokens/{id}/reach", Body: []string{"machines", "guests"},
+			ID: "api_token.reach.set", Route: "PUT /api/settings/api-tokens/{id}/reach", Body: []string{"machines", "guests", "environments", "services"},
 			Label: "api_token.verb_api_token_reach_set", Summary: "api_token.verb_api_token_reach_set_text",
 			Reason: access, Audit: audit.APITokenUpdate,
 		},
 		{
 			ID: "api_token.revoke", Route: "DELETE /api/settings/api-tokens/{id}", Body: []string{},
 			Label: "api_token.verb_api_token_revoke", Summary: "api_token.verb_api_token_revoke_text",
+			Reason: access, Audit: audit.APITokenRevoke,
+		},
+		{
+			ID: "api_token.requests.resume", Route: "POST /api/settings/api-tokens/{id}/actions/resume-requests", Body: []string{},
+			Label: "api_token.verb_api_token_requests_resume", Summary: "api_token.verb_api_token_requests_resume_text",
+			Reason: access, Audit: audit.VerbResume,
+		},
+		{
+			ID: "api_token.revoke_all", Route: "DELETE /api/settings/api-tokens", Body: []string{},
+			Label: "api_token.verb_api_token_revoke_all", Summary: "api_token.verb_api_token_revoke_all_text",
 			Reason: access, Audit: audit.APITokenRevoke,
 		},
 		{
@@ -103,7 +113,7 @@ func init() {
 			// La fiche A4 le met au niveau 1 : fermé jusqu'au ticket qui l'ouvre.
 			ID: "images.updates.check", Route: "POST /api/machines/{id}/actions/check-updates", Body: []string{},
 			Label: "api_token.verb_images_updates_check", Summary: "api_token.verb_images_updates_check_text",
-			Reason: unopened, Audit: audit.MachineUpdatesCheck,
+			Reason: unopened, Audit: audit.MachineUpdatesCheck, Egress: true,
 		},
 		{
 			ID: "machine.proxmox.set", Route: "PUT /api/machines/{id}/proxmox", Body: []string{"api_url", "token_id", "token_secret", "pin"},
@@ -133,14 +143,7 @@ func init() {
 			Reason: unopened, Audit: audit.FirewallDelete,
 		},
 
-		// L'annuaire. La fiche met service.deploy au niveau 1 : il s'inscrit
-		// fermé jusqu'au ticket qui l'ouvre. Il envoie docker.deploy au premier
-		// déploiement, docker.update ensuite : pas de genre unique à déclarer.
-		{
-			ID: "service.deploy", Route: "POST /api/directory/services/{id}/actions/deploy", Body: []string{"label", "without_backup"},
-			Label: "api_token.verb_service_deploy", Summary: "api_token.verb_service_deploy_text",
-			Reason: unopened, Audit: audit.ActionOrder,
-		},
+		// L'annuaire. service.deploy est ouvert aux jetons (directory.go).
 		{
 			ID: "service.redeploy", Route: "POST /api/directory/services/{id}/actions/redeploy", Body: []string{"label", "without_backup"},
 			Label: "api_token.verb_service_redeploy", Summary: "api_token.verb_service_redeploy_text",

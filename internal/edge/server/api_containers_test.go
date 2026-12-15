@@ -15,6 +15,8 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
+	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/sampler"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
@@ -278,7 +280,7 @@ func TestLogSlots_ConcurrentTakers_NeverExceedTheCeiling(t *testing.T) {
 		takers.Add(1)
 		go func() {
 			defer takers.Done()
-			if server.takeLogSlot() {
+			if _, got := server.takeLogSlot(operatorRequest()); got {
 				taken.Add(1)
 			}
 		}()
@@ -295,8 +297,9 @@ func TestContainerLogs_FetchAndStreamShareTheCeiling(t *testing.T) {
 	server := newTestServer(t)
 	server.enroll(t, "vps-paris-1", remoteID)
 	containerID := server.seedContainers(t)
+	var release func()
 	for range maxLogStreams {
-		server.takeLogSlot()
+		release, _ = server.takeLogSlot(operatorRequest())
 	}
 	got := callAPI(server.Server, http.MethodGet, "/api/containers/"+containerID+"/logs", nil)
 	if got.Code != http.StatusServiceUnavailable || errorCode(t, got) != codeLogsBusy {
@@ -306,7 +309,7 @@ func TestContainerLogs_FetchAndStreamShareTheCeiling(t *testing.T) {
 	if got.Code != http.StatusServiceUnavailable || errorCode(t, got) != codeLogsBusy {
 		t.Fatalf("stream: %d %s", got.Code, got.Body.String())
 	}
-	server.releaseLogSlot()
+	release()
 	got = callAPI(server.Server, http.MethodGet, "/api/containers/"+containerID+"/logs", nil)
 	if errorCode(t, got) != "machine.offline" {
 		t.Fatalf("a freed slot lets the next one through: %d %s", got.Code, got.Body.String())
@@ -394,5 +397,83 @@ func TestAgentSignal_RefusedSection_KeepsTheOthers(t *testing.T) {
 	}
 	if name := recordedName(); name != "web-renamed" {
 		t.Fatalf("agent ancien, conteneurs perdus: %q", name)
+	}
+}
+
+// operatorRequest est une lecture de l'opérateur : aucun jeton dans le contexte.
+func operatorRequest() *http.Request {
+	return httptest.NewRequest(http.MethodGet, "/api/containers/x/logs", nil)
+}
+
+// logReadByToken est une lecture par jeton.
+func logReadByToken() *http.Request {
+	request := operatorRequest()
+	return request.WithContext(context.WithValue(request.Context(), apiTokenKey{}, apitoken.Token{ID: "jeton"}))
+}
+
+// A-6 : seize lectures de journaux en cours par jeton, une lecture de
+// l'opérateur obtient encore une place. Les jetons se partagent douze des
+// seize places ; les quatre autres restent à l'opérateur, que les places des
+// jetons soient prises ou non, et inversement l'opérateur ne prend rien aux
+// jetons avant d'avoir tenu les seize.
+func TestA6_TokensNeverTakeTheOperatorsLogPlaces(t *testing.T) {
+	server := newTestServer(t)
+	var releases []func()
+	for i := range maxLogStreams {
+		release, taken := server.takeLogSlot(logReadByToken())
+		if taken != (i < maxTokenLogStreams) {
+			t.Fatalf("lecture %d par jeton : prise = %v", i+1, taken)
+		}
+		if taken {
+			releases = append(releases, release)
+		}
+	}
+	for i := range maxLogStreams - maxTokenLogStreams {
+		release, taken := server.takeLogSlot(operatorRequest())
+		if !taken {
+			t.Fatalf("lecture %d de l'opérateur refusée alors que les jetons tiennent leurs douze places", i+1)
+		}
+		releases = append(releases, release)
+	}
+	if _, taken := server.takeLogSlot(operatorRequest()); taken {
+		t.Error("une dix-septième lecture a une place")
+	}
+	// Rendre une place de jeton la rend au pool : le jeton la reprend, pas plus.
+	releases[0]()
+	if _, taken := server.takeLogSlot(logReadByToken()); !taken {
+		t.Error("une place rendue par un jeton ne se reprend pas")
+	}
+	if _, taken := server.takeLogSlot(logReadByToken()); taken {
+		t.Error("un jeton a pris une place de l'opérateur")
+	}
+	// Une place refusée à un jeton ne reste pas prise dans le pool global.
+	for _, release := range releases[1:] {
+		release()
+	}
+	if server.logSlots.Taken() != 1 || server.tokenLogSlots.Taken() != 1 {
+		t.Errorf("places restées prises : %d en tout, %d par jetons, une chacune attendue", server.logSlots.Taken(), server.tokenLogSlots.Taken())
+	}
+}
+
+// A-6 par la route : les places des jetons prises, un jeton qui a la case reçoit
+// 503 service.logs_busy, l'opérateur lit encore.
+func TestA6_ALogReadByTokenIsRefusedWhileTheOperatorStillReads(t *testing.T) {
+	server := newTestServer(t)
+	server.enroll(t, "vps-paris-1", remoteID)
+	containerID := server.seedContainers(t)
+	path := "/api/containers/" + containerID + "/logs"
+	bearer := server.issueReadToken(t, "journaux", verb.LogsRead)
+	for range maxTokenLogStreams {
+		if _, taken := server.takeLogSlot(logReadByToken()); !taken {
+			t.Fatal("les places des jetons ne se prennent pas")
+		}
+	}
+	got := callBearer(server.Server, path, bearer)
+	if got.Code != http.StatusServiceUnavailable || errorCode(t, got) != codeLogsBusy {
+		t.Fatalf("jeton : %d %s, 503 %s attendu", got.Code, got.Body.String(), codeLogsBusy)
+	}
+	got = callAPI(server.Server, http.MethodGet, path, nil)
+	if got.Code == http.StatusServiceUnavailable {
+		t.Fatalf("l'opérateur n'a plus de place : %s", got.Body.String())
 	}
 }

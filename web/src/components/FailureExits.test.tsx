@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test, vi } from "vitest";
 
+import { markedText as marked } from "../api/diagnosis";
 import { FailureExits, type FailedRun } from "./FailureExits";
 
 vi.mock("../i18n/context", () => ({
@@ -18,8 +19,18 @@ function render(run: FailedRun): string {
 
 const at = "2026-12-01T10:00:00Z";
 
+const captured = {
+  unit: marked("container_name", "app"),
+  reason: "deploy_failed",
+  captured_at: at,
+  lines: [marked("container_log", "listen tcp 0.0.0.0:8080: bind: address already in use"), marked("container_log", "exit status 1")],
+  truncated: false,
+  masking: "agent",
+};
+
 const rolledBack: FailedRun = {
   reason: "rolled_back_version",
+  captures: [captured],
   output: [
     { at, stream: "stdout", line: "app: unhealthy after 300 s", stripped: false },
     { at, stream: "stderr", line: "db: password authentication failed", stripped: false },
@@ -46,11 +57,28 @@ describe("FailureExits", () => {
     expect(markup).not.toContain("disabled");
   });
 
+  // R-D2-11 : « Voir pourquoi » montre désormais les dernières lignes que
+  // l'agent a capturées, sur place, sous leur source.
+  test("TestR_D2_11_WhyShowsTheLastCapturedLines : les dernières lignes capturées sont sur place", () => {
+    const markup = render(rolledBack);
+    expect(markup).toContain("diagnosis.source_container_log(app)");
+    expect(markup).toContain("listen tcp 0.0.0.0:8080: bind: address already in use");
+    expect(markup).toContain("exit status 1");
+    expect(markup).not.toContain("href=");
+    // Sans capture, la source ne s'affiche pas.
+    expect(render({ ...rolledBack, captures: [] })).not.toContain("diagnosis.source_container_log");
+    // Une capture par unité : la plus récente.
+    const older = { ...captured, lines: [marked("container_log", "ancienne ligne")] };
+    const twice = render({ ...rolledBack, captures: [captured, older] });
+    expect(twice).not.toContain("ancienne ligne");
+  });
+
   // Sécurité : la sortie d'un run est écrite par l'application ; elle
   // s'affiche en texte brut, jamais comme du balisage.
   test("la sortie d'un run s'affiche en texte brut", () => {
     const markup = render({
       reason: "compose_failed",
+      captures: [],
       output: [{ at, stream: "stderr", line: '<img src=x onerror="alert(1)"><script>alert(2)</script>', stripped: false }],
     });
     expect(markup).not.toContain("<script>");
@@ -60,7 +88,7 @@ describe("FailureExits", () => {
 
   // Une raison sans sortie dit tout de même sa phrase.
   test("sans sortie, la raison reste", () => {
-    const markup = render({ reason: "timeout", output: [] });
+    const markup = render({ reason: "timeout", output: [], captures: [] });
     expect(markup).toContain("fail.why");
     expect(markup).toContain("action.reason_timeout");
   });

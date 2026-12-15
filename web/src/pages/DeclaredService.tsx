@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate, useParams } from "rea
 import { useAlerts } from "../api/alerts";
 import { useBackupOverview } from "../api/backups";
 import { useContainers, type Container } from "../api/containers";
+import { useServiceDiagnosis } from "../api/diagnosis";
 import {
   deleteDeclaredService,
   fetchDeclaredServiceDeletePlan,
@@ -15,7 +16,6 @@ import {
   useServiceFiles,
   useServiceReleases,
   useServiceVariables,
-  type DeclaredService,
   type DeclaredServiceDetail,
   type BoundObject,
   type ObservedUnit,
@@ -28,6 +28,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { AgentGate } from "../components/AgentGate";
 import { Button } from "../components/Button";
 import { Failure } from "../components/Failure";
+import { ServiceHealth } from "../components/Diagnosis";
 import { FailureExits } from "../components/FailureExits";
 import { reasonText } from "../components/ActionsCard";
 import { ModalForm } from "../components/ModalForm";
@@ -35,6 +36,7 @@ import { Card, CardBody, CardHeader, Empty, KeyValue, Note, type StatFact } from
 import { Choice } from "../components/Choice";
 import { FactStrip } from "../components/FactStrip";
 import { DeployCard } from "../components/DeployCard";
+import { ModelUpdateCard } from "../components/ModelUpdateCard";
 import { ImageName } from "../components/ImageName";
 import { CategoryPill } from "../components/CategoryPill";
 import { DeletePlanDialog } from "../components/DeletePlanDialog";
@@ -63,10 +65,12 @@ import { ago, formatClock } from "../lib/time";
 import { useNow } from "../hooks/useNow";
 import { containersByService } from "../lib/containers";
 import { lastSuccessAt } from "../lib/backupOverview";
-import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, filesSlug, logsSlug, memoryOf, serviceTabsOf, variablesSlug, versionsSlug } from "../lib/serviceSheet";
+import { interfaceAddress } from "../lib/ciDeploy";
+import { addressesSlug, addressFactOf, adoptPath, backupSourceOf, backupWord, distinctVersions, failureBandOf, filesSlug, logsSlug, memoryOf, serviceTabsOf, showsCIDeploy, showsDeploy, variablesSlug, versionsSlug } from "../lib/serviceSheet";
 import { AddressesTab } from "./services/AddressesTab";
 import { PublicURLSettle } from "./services/PublicURLSettle";
 import { AddFile } from "./services/AddFile";
+import { CIDeploy } from "./services/CIDeploy";
 import { FilesTab } from "./services/FilesTab";
 import { VariablesTab } from "./services/VariablesTab";
 import { formatBytes } from "../lib/units";
@@ -226,6 +230,7 @@ function versionFoot(t: Translate, versions: readonly string[]): string {
 function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail; releases: ServiceReleasesResponse | null }) {
   const t = useT();
   const lastRun = useDeployPlan(service.origin === "compose" ? service.id : null).data?.last_run ?? null;
+  const captures = useServiceDiagnosis(service.id).data?.logs.captures ?? [];
   const band = releases === null ? null : failureBandOf(releases);
   if (band === null) {
     return null;
@@ -234,7 +239,7 @@ function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail;
   return (
     <>
       <Note tone={band.tone}>{band.key !== null ? t(band.key) : reasonText(t, band.release.reason)}</Note>
-      <FailureExits run={{ reason: band.release.reason, output }} />
+      <FailureExits run={{ reason: band.release.reason, output, captures }} />
     </>
   );
 }
@@ -307,6 +312,7 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <Failure error={deployFailure} />
         <PublicURLSettle serviceID={service.id} publicURL={service.public_url} settlement={service.public_url_settlement} />
         <AlertsCard serviceID={service.id} />
+        <ServiceHealthCard serviceID={service.id} />
         <Card className="scroll-x">
           <CardHeader title={t("directory.units_title")} aside={t("directory.units_text")} />
           {service.units.length > 0 ? (
@@ -345,7 +351,9 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
         <AttachedContainers gap={gap} />
         <ServiceLinks serviceID={service.id} />
         <BindingsCard links={service.links} />
+        {showsDeploy(service) && <ModelUpdateCard serviceID={service.id} machineID={service.machine_id} />}
         {showsDeploy(service) && <DeployCard serviceID={service.id} serviceName={service.name} />}
+        {showsCIDeploy(service) && <CIDeploy service={service} address={interfaceAddress()} />}
       </div>
       <aside className="service-aside">
         <Card>
@@ -416,10 +424,12 @@ function ServiceOverview({ service, projects, gap }: { service: DeclaredServiceD
   );
 }
 
-// « Déployer » : un service Compose que Kagu déploie. Lancé à la main, son
-// bouton est « Prendre en main » ; « Compose à vous » n'a pas cette carte.
-function showsDeploy(service: DeclaredService): boolean {
-  return service.mark === "" && service.origin === "compose";
+// Le bloc « Santé » : le dossier de diagnostic du service, tel que le serveur
+// le rend.
+function ServiceHealthCard({ serviceID }: { serviceID: string }) {
+  const diagnosis = useServiceDiagnosis(serviceID).data;
+  const now = useNow(60_000);
+  return diagnosis === null ? null : <ServiceHealth document={diagnosis} now={now} />;
 }
 
 // Un binaire sans port : le relevé systemd ne dit pas où il écoute. Le lien

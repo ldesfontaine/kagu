@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -239,8 +240,46 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	// Un jeton limité lit les alertes de sa portée, et les comptes de ces
+	// alertes (R-A4-17).
+	if token, limited := limitedTokenFrom(r.Context()); limited {
+		judge := s.newScopeJudge(r.Context(), token.Reach)
+		if alerts, err = keepInReach(judge, alerts, alertReached); s.failed(w, r, err, nil) {
+			return
+		}
+		if counts, err = s.alertCountsInReach(r.Context(), judge); s.failed(w, r, err, nil) {
+			return
+		}
+	}
 	response := alertsResponse{Alerts: httpx.ConvertAll(alerts, alertToJSON), Counts: alertCountsJSON{Open: counts.Open, Unacknowledged: counts.Unacknowledged}}
 	s.writeAPI(w, http.StatusOK, response)
+}
+
+// alertReached est ce que la portée juge sur une alerte : sa machine, et son
+// service quand elle en a un. Une alerte du serveur ou du compte n'a ni l'un
+// ni l'autre : aucun jeton limité ne la voit.
+func alertReached(found alert.Alert) reachedObject {
+	return reachedObject{machineID: found.MachineID, serviceID: found.ServiceID, environmental: true}
+}
+
+// alertCountsInReach compte les alertes ouvertes que la portée voit : le
+// même compte que CountAlerts, restreint (une ouverte, une non lue).
+func (s *Server) alertCountsInReach(ctx context.Context, judge *scopeJudge) (alert.Counts, error) {
+	open, err := s.alerts.List(ctx, alert.StatusOpen)
+	if err != nil {
+		return alert.Counts{}, err
+	}
+	visible, err := keepInReach(judge, open, alertReached)
+	if err != nil {
+		return alert.Counts{}, err
+	}
+	counts := alert.Counts{Open: len(visible)}
+	for _, found := range visible {
+		if !found.IsAcknowledged() {
+			counts.Unacknowledged++
+		}
+	}
+	return counts, nil
 }
 
 func (s *Server) getAlert(w http.ResponseWriter, r *http.Request) {

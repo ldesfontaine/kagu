@@ -40,6 +40,9 @@ const (
 type ServerError struct {
 	Status int
 	Code   string
+	// Le protocole que le serveur a annoncé sur sa réponse ; vide chez un
+	// serveur d'avant cette annonce.
+	Protocol string
 }
 
 func (e *ServerError) Error() string {
@@ -313,8 +316,10 @@ func (c *Client) Enroll(ctx context.Context, identity Identity, token string, in
 // Stream est le flux ouvert : le jeton de session et ce que le serveur dit.
 type Stream struct {
 	Session string
-	body    io.ReadCloser
-	reader  *bufio.Reader
+	// Le protocole que le serveur a annoncé en ouvrant le flux.
+	ServerProtocol string
+	body           io.ReadCloser
+	reader         *bufio.Reader
 }
 
 func (s *Stream) Close() error {
@@ -396,7 +401,7 @@ func (c *Client) OpenStream(ctx context.Context, identity Identity) (*Stream, er
 		_ = response.Body.Close()
 		return nil, fmt.Errorf("stream did not open with a session: %v", err)
 	}
-	return &Stream{Session: data, body: response.Body, reader: reader}, nil
+	return &Stream{Session: data, ServerProtocol: response.Header.Get(agentwire.HeaderProtocol), body: response.Body, reader: reader}, nil
 }
 
 // Follow lit le flux jusqu'à sa fin et passe chaque commande du serveur
@@ -461,7 +466,7 @@ func (c *Client) Signal(ctx context.Context, session string, sent agentwire.Sign
 }
 
 func isEmptySignal(sent agentwire.SignalRequest) bool {
-	return len(sent.Readings) == 0 && sent.Services == nil && sent.Probes == nil && sent.Images == nil && sent.Actions == nil && sent.SSHKeys == nil && sent.Roles == nil && sent.Host == nil && sent.SystemdUnits == nil && sent.Restic == nil && sent.OSUpdates == nil
+	return len(sent.Readings) == 0 && sent.Services == nil && sent.Probes == nil && sent.Images == nil && sent.Actions == nil && sent.SSHKeys == nil && sent.Roles == nil && sent.Host == nil && sent.SystemdUnits == nil && sent.Restic == nil && sent.OSUpdates == nil && len(sent.LogCaptures) == 0
 }
 
 // PostLogs livre un lot de journal pour une requête du serveur.
@@ -563,7 +568,7 @@ func serverError(response *http.Response) error {
 	}
 	content, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
 	_ = json.Unmarshal(content, &body)
-	return &ServerError{Status: response.StatusCode, Code: body.Error}
+	return &ServerError{Status: response.StatusCode, Code: body.Error, Protocol: response.Header.Get(agentwire.HeaderProtocol)}
 }
 
 // PutParcel téléverse un fichier dans le colis que le serveur a ouvert à cette

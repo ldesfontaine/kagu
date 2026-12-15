@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/domain/deploy"
 	"github.com/ldesfontaine/kagu/internal/edge/server/httpx"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/anchor"
@@ -118,10 +117,7 @@ func (s *Server) failed(w http.ResponseWriter, r *http.Request, err, notFound er
 			return true
 		}
 		reply := apiError{Error: key, Fix: fixOf(err)}
-		var missing *deploy.MissingVariablesError
-		if errors.As(err, &missing) {
-			reply.Variables = missing.Names
-		}
+		reply.Variables = refusal.NamesOf(err)
 		s.writeAPI(w, refusalStatus(err), reply)
 		return true
 	}
@@ -171,9 +167,12 @@ func anchorFixJSON(machineID, command string, exact bool) *fixJSON {
 	return &fixJSON{Machine: machineID, Command: command, Exact: exact}
 }
 
-// refusalStatus rend le statut HTTP d'un refus : 409 s'il vient de l'état
-// présent, 422 sinon.
+// refusalStatus rend le statut HTTP d'un refus : 429 s'il coupe l'appelant,
+// 409 s'il vient de l'état présent, 422 sinon.
 func refusalStatus(err error) int {
+	if refusal.IsThrottled(err) {
+		return http.StatusTooManyRequests
+	}
 	if refusal.IsConflict(err) {
 		return http.StatusConflict
 	}

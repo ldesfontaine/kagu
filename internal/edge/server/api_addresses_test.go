@@ -34,7 +34,6 @@ func (ts *testServer) seedWikiService(t *testing.T) string {
 // joue, et elle est inscrite comme lecture (niveau 0), jamais comme verbe du
 // registre (A4).
 func TestR_D5_7_AReadTokenRelaunchesTheVerdict(t *testing.T) {
-	t.Skip("T11-02 : la lecture service.address.check est au registre, fermée aux jetons tant que le texte reçu de la sonde n'est pas marqué (R-A4-15, ARB-28)")
 	server := newTestServer(t)
 	serviceID := server.seedWikiService(t)
 	addressID := server.seedAddress(t, serviceID, "wiki.example.org", goodStub)
@@ -79,15 +78,14 @@ func TestR_D5_7_TheCheckRouteIsAReadNeverAVerb(t *testing.T) {
 	}
 }
 
-// « Vérifier » est fermée aux jetons avec ses voisines : la route de
-// déploiement du même service l'est aussi (ARB-28, liste blanche).
+// « Vérifier » est ouverte aux jetons, ses voisines non : la route de
+// déploiement du même service reste fermée (ARB-28, liste blanche).
 func TestR_D5_7_OpeningTheCheckDoesNotOpenTheNeighbours(t *testing.T) {
 	server := newTestServer(t)
 	serviceID := server.seedWikiService(t)
 	bearer := server.issueAPIToken(t, "lecteur")
 
 	for _, route := range []string{
-		"POST " + checkPath(serviceID),
 		"POST /api/directory/services/" + serviceID + "/actions/deploy",
 		"POST /api/directory/services/" + serviceID + "/actions/redeploy",
 		"DELETE /api/directory/services/" + serviceID,
@@ -168,7 +166,6 @@ func TestR_D5_7_TheServiceSheetCarriesTheVerdictOfEachAddress(t *testing.T) {
 // sort sous {"untrusted": true, "source": "probe_response", "why", "text"},
 // nettoyée ; nulle part ailleurs le texte brut n'apparaît (R-GESTE-7).
 func TestR_D5_7_WhatTheProbeReceivedIsMarkedUntrustedForAToken(t *testing.T) {
-	t.Skip("T11-02 : la forme marquée et ses sources naissent ensemble ; d'ici là, aucune route ouverte aux jetons ne porte ce texte (TestR_D5_7_WhatTheProbeReceivedReachesNoTokenRoute, ARB-28)")
 	server := newTestServer(t)
 	serviceID := server.seedWikiService(t)
 	server.seedAddress(t, serviceID, "wiki.example.org", stubVerdict{
@@ -235,10 +232,10 @@ func walkJSONForTiers(node any, insideMarked bool, visitString func(path, value 
 	walk("$", node, insideMarked)
 }
 
-// Le texte que la sonde a reçu (le sujet du certificat présenté) n'atteint
-// aucune route qu'un jeton lit, ni l'audit, ni les alertes : la marque est à
-// T11-02, d'ici là le texte ne va nulle part où un jeton lit (R-GESTE-7,
-// ARB-28). La personne, elle, le lit sur la fiche.
+// Le texte que la sonde a reçu (le sujet du certificat présenté) ne sort, pour
+// un jeton, que par « Vérifier », marqué : aucune autre route qu'un jeton lit
+// ne le porte, ni l'audit, ni les alertes, ni la fiche (R-GESTE-7, ARB-28). La
+// personne, elle, le lit sur la fiche.
 func TestR_D5_7_WhatTheProbeReceivedReachesNoTokenRoute(t *testing.T) {
 	server := newTestServer(t)
 	serviceID := server.seedWikiService(t)
@@ -267,8 +264,8 @@ func TestR_D5_7_WhatTheProbeReceivedReachesNoTokenRoute(t *testing.T) {
 			t.Errorf("%s porte le texte reçu de la sonde : %s", route, got.Body.String())
 		}
 	}
-	// La fiche, la liste des services et « Vérifier » : un jeton n'y lit pas le verdict.
-	for _, route := range []string{"GET /api/directory/services/" + serviceID, "POST " + checkPath(serviceID)} {
+	// La fiche : un jeton n'y lit pas le verdict.
+	for _, route := range []string{"GET /api/directory/services/" + serviceID} {
 		method, path, _ := strings.Cut(route, " ")
 		if got := callBearerWith(server.Server, method, path, bearer, ""); got.Code != http.StatusForbidden || strings.Contains(got.Body.String(), "WITNESS") {
 			t.Errorf("%s : %d %s, 403 sans le texte attendu", route, got.Code, got.Body.String())

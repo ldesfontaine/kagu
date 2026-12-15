@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
@@ -28,6 +29,23 @@ func ProposeAddress(baseDomain, service, project, environment string, main bool)
 		label = shape.Suffixed(label, environment, shape.MaxMachineName)
 	}
 	host := label + "." + baseDomain
+	if !machine.IsHostname(host) {
+		return "", false
+	}
+	return host, true
+}
+
+// CopiedHost rend l'hôte que prend l'adresse d'un service copié (R-C2-4) :
+// le premier label de l'hôte de la source, suffixé de l'environnement, sous le
+// domaine de base de la machine choisie. Faux sans domaine de base ou pour un
+// hôte qui n'a pas de forme de nom. Jamais l'hôte de la source : le suffixe
+// s'ajoute toujours.
+func CopiedHost(sourceHost, environment, baseDomain string) (string, bool) {
+	label, _, _ := strings.Cut(sourceHost, ".")
+	if baseDomain == "" || label == "" {
+		return "", false
+	}
+	host := shape.Suffixed(label, environment, shape.MaxMachineName) + "." + baseDomain
 	if !machine.IsHostname(host) {
 		return "", false
 	}

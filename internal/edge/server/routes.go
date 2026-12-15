@@ -83,6 +83,8 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/ssh-keys/known/{fingerprint}", s.forgetKey},
 		{"GET", "/api/machines/{id}/systemd-units", s.getMachineSystemdUnits},
 		{"GET", "/api/machines/{id}/maintenance", s.getMachineMaintenance},
+		{"GET", "/api/machines/{id}/diagnosis", s.getMachineDiagnosis},
+		{"GET", "/api/services/{id}/diagnosis", s.getServiceDiagnosis},
 		{"GET", "/api/machines/{id}/proxmox", s.getMachineProxmox},
 		{"PUT", "/api/machines/{id}/proxmox", s.setMachineProxmox},
 		// Un retrait en action et non en DELETE /api/machines/{id}/proxmox : ce
@@ -129,6 +131,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/directory/services/{id}/delete-plan", s.getDeclaredServiceDeletePlan},
 		{"GET", "/api/directory/services/{id}/links", s.getServiceLinks},
 		{"GET", "/api/directory/services/{id}/deploy-plan", s.getDeployPlan},
+		{"GET", "/api/directory/services/{id}/model-update", s.getModelUpdate},
 		{"GET", "/api/directory/services/{id}/variables", s.listServiceVariables},
 		{"GET", "/api/directory/services/{id}/files", s.listServiceFiles},
 		{"GET", "/api/directory/services/{id}/files/{unit}/{name...}", s.getServiceFile},
@@ -137,6 +140,7 @@ func (s *Server) routes() []route {
 		{"PUT", "/api/directory/services/{id}/releases/{number}/label", s.renameRelease},
 		{"POST", "/api/directory/services/{id}/actions/deploy", s.deployService},
 		{"POST", "/api/directory/services/{id}/actions/redeploy", s.redeployService},
+		{"POST", "/api/directory/services/{id}/actions/update-model", s.updateModel},
 		{"POST", "/api/directory/services/{id}/actions/revert", s.revertService},
 		{"POST", "/api/directory/services/{id}/actions/revert-with-data", s.revertServiceWithData},
 		{"POST", "/api/directory/services/{id}/actions/keep", s.keepService},
@@ -166,6 +170,8 @@ func (s *Server) routes() []route {
 		{"POST", "/api/directory/projects/{id}/environments", s.createEnvironment},
 		{"DELETE", "/api/environments/{id}", s.deleteEnvironment},
 		{"GET", "/api/environments/{id}/delete-plan", s.getEnvironmentDeletePlan},
+		{"GET", "/api/environments/{id}/copy-plan", s.getEnvironmentCopyPlan},
+		{"POST", "/api/environments/{id}/actions/copy", s.copyEnvironment},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
 		{"GET", "/api/directory/proposed-port", s.getProposedPort},
@@ -230,13 +236,16 @@ func (s *Server) routes() []route {
 		{"GET", "/api/alerts/{id}", s.getAlert},
 		{"POST", "/api/alerts/{id}/actions/acknowledge", s.acknowledgeAlert},
 		{"GET", "/api/token/verbs", s.listTokenVerbs},
+		{"GET", "/api/gestures", s.listGestures},
 		{"GET", "/api/verb-requests", s.listVerbRequests},
 		{"POST", "/api/verb-requests/{id}/actions/confirm", s.confirmVerbRequest},
 		{"POST", "/api/verb-requests/{id}/actions/reject", s.rejectVerbRequest},
 		{"GET", "/api/settings/api-tokens", s.listAPITokens},
 		{"POST", "/api/settings/api-tokens", s.grantsAuthority(s.createAPIToken)},
 		{"PUT", "/api/settings/api-tokens/{id}/reach", s.grantsAuthority(s.setAPITokenReach)},
+		{"DELETE", "/api/settings/api-tokens", s.revokeAllAPITokens},
 		{"DELETE", "/api/settings/api-tokens/{id}", s.revokeAPIToken},
+		{"POST", "/api/settings/api-tokens/{id}/actions/resume-requests", s.resumeVerbRequests},
 		{"GET", "/api/settings/mcp", s.getMCPCheck},
 		{"GET", "/api/settings/thresholds", s.getThresholds},
 		{"PUT", "/api/settings/thresholds/{resource}", s.setThreshold},
@@ -262,6 +271,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/audit", s.listAudit},
 		{"GET", "/api/audit/forwarding", s.auditForwarding},
 		{"GET", "/api/actions", s.listActions},
+		{"GET", "/api/actions/{id}", s.getActionRun},
 		{"GET", "/api/agents/server-key", s.getServerKey},
 		{"GET", "/api/backups", s.getBackups},
 		{"GET", "/api/backups/overview", s.getBackupOverview},
@@ -331,8 +341,10 @@ var transferRoutes = []string{
 }
 
 // Les routes qui ont leur propre durée d'écriture : browse, qui attend la
-// cible plus longtemps que la durée générale.
+// cible plus longtemps que la durée générale, et la lecture d'un run, qui
+// attend sa fin (?wait=).
 var ownBoundRoutes = map[string]time.Duration{
+	"GET /api/actions/{id}": runWaitWriteBound,
 	"POST /api/machines/{id}/restic-backups/{backup}/actions/browse": browseWriteBound,
 }
 

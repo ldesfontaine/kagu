@@ -52,7 +52,7 @@ func seedE2EAttention(t *testing.T, ts *testServer) *e2eAttentionScene {
 	}
 	storetest.AnnounceKinds(t, ts.machines, relay.Agent.ID)
 
-	_, token, err := ts.apiTokens.Create(ctx, apitoken.Request{Name: "mcp-maison", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}})
+	_, token, err := ts.apiTokens.Create(ctx, apitoken.Request{Client: "test", Name: "mcp-maison", Scope: apitoken.ScopeWrite, Verbs: []string{"machine.delete"}})
 	if err != nil {
 		t.Fatal(err)
 	}

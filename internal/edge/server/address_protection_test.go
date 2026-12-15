@@ -30,7 +30,7 @@ const (
 // par un ordre que la machine dit réussi.
 func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host string) (string, agentwire.OrderBody) {
 	t.Helper()
-	id := routedService(t, server, remoteID, name, host)
+	id := routedService(t, server, session, remoteID, name, host)
 	return id, deployWithVariables(t, server, session, id, nil)
 }
 
@@ -246,6 +246,69 @@ func TestR_D5_21_TheUserIsWrittenOnceTheOrderHasLeft(t *testing.T) {
 	stored, err := server.db.ListAddresses(context.Background(), wiki)
 	if err != nil || len(stored) != 1 || stored[0].BasicUser != "client" {
 		t.Fatalf("the user was not written: %+v, %v", stored, err)
+	}
+}
+
+// protectionPendingOf lit, sur la fiche du service, si la protection de sa
+// seule adresse attend un déploiement.
+func protectionPendingOf(t *testing.T, server *testServer, serviceID string) bool {
+	t.Helper()
+	got := callAPI(server.Server, http.MethodGet, "/api/directory/services/"+serviceID, nil)
+	if got.Code != http.StatusOK {
+		t.Fatalf("get %s: %d %s", serviceID, got.Code, got.Body.String())
+	}
+	var detail declaredServiceDetailJSON
+	decodeAPI(t, got, &detail)
+	if len(detail.Addresses) != 1 {
+		t.Fatalf("addresses %+v", detail.Addresses)
+	}
+	return detail.Addresses[0].ProtectionPending
+}
+
+// redeployAndSucceed redéploie le service et fait dire la réussite par la
+// machine : la route en place est alors celle de la déclaration.
+func redeployAndSucceed(t *testing.T, server *testServer, session *machine.Session, serviceID string) {
+	t.Helper()
+	sent := callAPI(server.Server, http.MethodPost, "/api/directory/services/"+serviceID+"/actions/redeploy", map[string]any{})
+	if sent.Code != http.StatusCreated {
+		t.Fatalf("redeploy %s: %d %s", serviceID, sent.Code, sent.Body.String())
+	}
+	succeed(t, server, session, nextOrder(t, session).RunID)
+}
+
+// R-D5-21 : une protection que la route en place ne porte pas ne s'affiche
+// jamais comme posée. Cocher le SSO ne change que la déclaration : la fiche
+// dit « à déployer » jusqu'au déploiement, puis plus. Sans version, rien n'a
+// été posé sur la machine : rien n'attend.
+func TestR_D5_21_AProtectionTheRouteDoesNotCarryIsPending(t *testing.T) {
+	server := newTestServer(t)
+	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
+	ssoService(t, server, session)
+	never := routedService(t, server, session, remoteID, "draft", "draft.example.org")
+	if protectionPendingOf(t, server, never) {
+		t.Fatal("a service that never ran has nothing pending")
+	}
+	wiki, _ := deployedRoutedService(t, server, session, "wiki", protectedHost)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route in place carries what the address asks: nothing is pending")
+	}
+
+	protect(t, server, wiki, map[string]any{"sso": true})
+	if !protectionPendingOf(t, server, wiki) {
+		t.Fatal("the SSO is ticked but the route in place does not carry it: pending")
+	}
+	redeployAndSucceed(t, server, session, wiki)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route carries the SSO since the deployment: nothing is pending")
+	}
+
+	protect(t, server, wiki, map[string]any{"sso": false})
+	if !protectionPendingOf(t, server, wiki) {
+		t.Fatal("removing the SSO is pending too: the route in place still carries it")
+	}
+	redeployAndSucceed(t, server, session, wiki)
+	if protectionPendingOf(t, server, wiki) {
+		t.Fatal("the route no longer carries the SSO: nothing is pending")
 	}
 }
 

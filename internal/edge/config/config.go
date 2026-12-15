@@ -97,6 +97,12 @@ type Config struct {
 	// de connexion et pings par minute, toutes adresses ensemble.
 	AuthGlobalPerMinute int `toml:"auth_global_per_minute" validate:"min=1,max=1000000"`
 	PingGlobalPerMinute int `toml:"ping_global_per_minute" validate:"min=1,max=1000000"`
+	// Le débit des lectures d'un jeton d'API : requêtes par seconde en régime
+	// continu, et rafale d'un coup. Les verbes ont leur propre débit.
+	APIReadPerSecond int `toml:"api_read_per_second" validate:"min=1,max=1000"`
+	APIReadBurst     int `toml:"api_read_burst" validate:"min=1,max=10000"`
+	// Les attentes ?wait= qu'un jeton tient à la fois sur la lecture d'un run.
+	RunWaitsPerToken int `toml:"run_waits_per_token" validate:"min=1,max=1000"`
 	// L'heure du serveur (0 à 23) après laquelle la nuit lance les plans par
 	// archives et les sauvegardes restic : une seule, pour les deux.
 	NightHour int `toml:"night_hour" validate:"min=0,max=23"`
@@ -116,6 +122,9 @@ func Default() Config {
 		PasswordPaceSeconds:     int(auth.DefaultPasswordPace / time.Second),
 		AuthGlobalPerMinute:     server.DefaultAuthGlobalPerMinute,
 		PingGlobalPerMinute:     ping.DefaultGlobalPerMinute,
+		APIReadPerSecond:        server.DefaultAPIReadPerSecond,
+		APIReadBurst:            server.DefaultAPIReadBurst,
+		RunWaitsPerToken:        server.DefaultRunWaitsPerToken,
 		NightHour:               int(schedule.DefaultNight),
 	}
 }

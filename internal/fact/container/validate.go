@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
@@ -333,7 +334,7 @@ func isHealth(health Health) bool {
 }
 
 func isTooLate(at, now time.Time) bool {
-	return at.After(now.Add(maxFutureSkew))
+	return at.After(now.Add(clocksync.AgentClockTolerance))
 }
 
 // keepHostAccess garde, un par un, les montages, les capacités ajoutées et les

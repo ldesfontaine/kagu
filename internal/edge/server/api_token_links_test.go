@@ -48,7 +48,7 @@ func TestR_C1_6_ASharedServiceIsShownByALinkNeverPlacedTwice(t *testing.T) {
 	server.enroll(t, "vps-paris-1", remoteID)
 	wordpress, matomo := server.seedSharedService(t)
 	bearer, _, err := server.apiTokens.Create(context.Background(), apitoken.Request{
-		Name: "blog", Scope: apitoken.ScopeWrite, Verbs: []string{"link.declare", "link.remove"},
+		Client: "test", Name: "blog", Scope: apitoken.ScopeWrite, Verbs: []string{"link.declare", "link.remove"},
 		Reach: apitoken.Reach{OnlyMachines: true, Machines: []string{remoteID}},
 	})
 	if err != nil {

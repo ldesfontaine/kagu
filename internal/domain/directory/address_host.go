@@ -152,6 +152,34 @@ func (d *Directory) AddressUnderBaseDomain(ctx context.Context, serviceID, host 
 	return d.HostUnderBaseDomainOf(ctx, service.MachineID, host)
 }
 
+// ProtectedAddressOf rend la première adresse du service qui porte le SSO ou
+// un mot de passe (R-D5-21), sans comparer l'hôte : le bien protégé est
+// l'unité que le service expose, et toute adresse du service y mène. Un hôte
+// voisin nu est la même porte qu'un chemin nu (R-D5-16, ARB-ETAPE-T07). Faux
+// sans adresse protégée ; ErrNotFound si le service n'existe pas.
+func (d *Directory) ProtectedAddressOf(ctx context.Context, serviceID string) (Address, bool, error) {
+	if _, err := d.store.GetDeclaredService(ctx, serviceID); err != nil {
+		return Address{}, false, err
+	}
+	addresses, err := d.store.ListAddresses(ctx, serviceID)
+	if err != nil {
+		return Address{}, false, err
+	}
+	for _, address := range addresses {
+		if address.SSO || address.BasicUser != "" {
+			return address, true, nil
+		}
+	}
+	return Address{}, false, nil
+}
+
+// AddressOf rend une adresse du service ; ErrAddressNotFound si elle n'est
+// pas la sienne.
+func (d *Directory) AddressOf(ctx context.Context, serviceID, addressID string) (Address, error) {
+	_, address, err := d.serviceAddress(ctx, serviceID, addressID)
+	return address, err
+}
+
 // HostUnderBaseDomainOf est le même jugement pour une machine, quand le
 // service n'existe pas encore : celui d'un service que le plan d'un fichier
 // crée.
@@ -163,8 +191,10 @@ func (d *Directory) HostUnderBaseDomainOf(ctx context.Context, machineID, host s
 	return shape.IsBelow(host, reach.BaseDomain), nil
 }
 
-// AddAddress ajoute une adresse à un service. Avant T07-07, Kagu n'écrit
-// aucune route : l'adresse est « checked ». L'hôte pris par un autre service
+// AddAddress ajoute une adresse à un service. Quand la machine du service
+// porte le proxy de Kagu, déployé, l'adresse est « routed » et vise l'unité et
+// le port du service (R-D5-12) ; sinon elle est « checked », sans unité ni
+// port (R-D5-13). L'hôte pris par un autre service
 // se refuse par la clé primaire d'address_hosts, jamais par une lecture
 // avant : deux ajouts du même nom n'ont qu'un gagnant. Elle naît avec la
 // case « Ne pas indexer » de son environnement (NoIndexAtBirth).
@@ -183,6 +213,9 @@ func (d *Directory) AddAddress(ctx context.Context, serviceID string, request Ad
 	}
 	address, err := d.newCheckedAddress(serviceID, judged, NoIndexAtBirth(inMain))
 	if err != nil {
+		return Address{}, err
+	}
+	if err := d.routeIfProxyDeployed(ctx, service, &address); err != nil {
 		return Address{}, err
 	}
 	if err := d.store.InsertAddress(ctx, address); err != nil {
@@ -204,6 +237,23 @@ func (d *Directory) newCheckedAddress(serviceID string, judged AddressRequest, n
 		ID: AddressPrefix + suffix, ServiceID: serviceID, Host: judged.Host, Path: judged.Path,
 		Kind: AddressChecked, NoIndex: noIndex, CreatedAt: d.now(),
 	}, nil
+}
+
+// routeIfProxyDeployed fait de l'adresse une adresse que Kagu route quand le
+// proxy de la machine du service tourne et que RouteTarget a un seul but ;
+// sinon elle reste telle que newCheckedAddress l'a faite.
+func (d *Directory) routeIfProxyDeployed(ctx context.Context, service Service, address *Address) error {
+	machineServices, err := d.store.ListDeclaredServices(ctx, Filter{MachineID: service.MachineID})
+	if err != nil {
+		return err
+	}
+	if !ProxyIsDeployed(machineServices) {
+		return nil
+	}
+	if target, found := service.RouteTarget(); found {
+		address.Kind, address.UnitName, address.Port = AddressRouted, target.Unit, target.Port
+	}
+	return nil
 }
 
 // RemoveAddress retire une adresse d'un service ; ErrAddressNotFound si elle

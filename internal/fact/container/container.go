@@ -83,7 +83,6 @@ const (
 	// lignes, bornées en nombre et en taille.
 	SnippetLines    = 50
 	MaxSnippetBytes = 10 << 10
-	maxFutureSkew   = 5 * time.Minute
 
 	// Rétentions : les transitions d'un conteneur vivant, la fiche d'un
 	// conteneur détruit (ses transitions partent avec elle), le brut des

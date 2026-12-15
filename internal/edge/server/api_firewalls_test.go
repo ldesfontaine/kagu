@@ -34,9 +34,9 @@ func firewallRequestFor(fake *opnsensetest.Server, secret string) firewallReques
 
 // firewallBench dresse le serveur d'essai avec un faux OPNsense et un journal
 // que le test relit.
-func firewallBench(t *testing.T) (*testServer, *opnsensetest.Server, *bytes.Buffer) {
+func firewallBench(t *testing.T, tune ...func(*Options)) (*testServer, *opnsensetest.Server, *bytes.Buffer) {
 	t.Helper()
-	server := newTestServer(t)
+	server := newTestServer(t, tune...)
 	var journal bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&journal, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	component := firewall.New(server.db, logger)

@@ -131,7 +131,7 @@ func TestAudit_OperatorGesturesAreJournaledUnderTheirIdentityWithoutSecrets(t *t
 		Host: "smtp.exemple.fr", Port: 587, TLS: "starttls", Username: "ops", Password: mailPassword, From: "ops@exemple.fr",
 	}), http.StatusOK)
 
-	token := callAsOperator(server.Server, http.MethodPost, "/api/settings/api-tokens", testPassword, apiTokenRequest{Name: "inspecteur"})
+	token := callAsOperator(server.Server, http.MethodPost, "/api/settings/api-tokens", testPassword, apiTokenRequest{Client: "test", Name: "inspecteur"})
 	expect(token, http.StatusCreated)
 	var apiToken apiTokenCreated
 	decodeAPI(t, token, &apiToken)
