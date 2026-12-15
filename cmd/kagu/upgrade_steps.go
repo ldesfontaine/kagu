@@ -510,6 +510,9 @@ func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 		r.state.RetiredKey = r.state.RetiredKey || imported.RetiredKey
 	}
 	if err == nil {
+		err = r.noteRootRetirement()
+	}
+	if err == nil {
 		return nil
 	}
 	if removeErr := os.RemoveAll(filepath.Join(r.paths.stagingDir, r.state.Target)); removeErr != nil {
@@ -527,6 +530,23 @@ func (r *upgradeRun) placeVersion(ctx context.Context, needed uint64) error {
 	if errors.As(err, &refused) {
 		return &stepFailure{reason: refused.Error(), todo: r.text.Get("upgrade.verify_todo")}
 	}
+	return err
+}
+
+// noteRootRetirement : une version qui retire la clé courante de ce binaire
+// la retire aussi dans la liste de root, que la porte et les copies signées
+// lisent (R-DROIT-10, Q-T14-01-1) : la liste du serveur est celle de serve,
+// l'état de l'agent celle de l'agent, aucune ne vaut pour root. Elle est
+// posée avant que rien ne soit remplacé : un retour arrière ne la défait pas.
+func (r *upgradeRun) noteRootRetirement() error {
+	if !r.state.RetiredKey {
+		return nil
+	}
+	keys, err := r.keys()
+	if err != nil {
+		return err
+	}
+	_, err = retireKeyForRoot(r.paths.policyDir, r.paths.policyOwner, keys.Current)
 	return err
 }
 
@@ -686,6 +706,13 @@ func (r *upgradeRun) updateAgentPolicy(context.Context) (step.State, string, err
 	}
 	if refreshed {
 		done = append(done, r.text.Get("upgrade.guard_copied"))
+	}
+	gateCopied, err := r.refreshGate()
+	if err != nil {
+		return "", "", err
+	}
+	if gateCopied {
+		done = append(done, r.text.Get("upgrade.gate_copied"))
 	}
 	laid, waiting, err := r.layDatabaseRight()
 	if err != nil {
@@ -875,6 +902,23 @@ func (r *upgradeRun) refreshGuard() (bool, error) {
 		return false, nil
 	}
 	return true, writeSystemFile(r.paths.guardPath, binary, binaryMode)
+}
+
+// refreshGate recopie la porte root, si elle est posée, par le chemin de
+// « agent grant » (gate_install.go) : la version posée par upgrade est relue
+// et revérifiée au moment de la copie, avec les clés de root, jamais depuis
+// bin/ de l'agent (R-A5-10, R-B2-12).
+func (r *upgradeRun) refreshGate() (bool, error) {
+	if _, err := os.Lstat(r.paths.gate.target); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	err := r.paths.gate.install(copySource{from: r.state.Staged, to: r.state.Target})
+	if err != nil {
+		return false, r.explainVerification(err)
+	}
+	return true, nil
 }
 
 // readStaged relit la version posée par upgrade et la revérifie, au moment

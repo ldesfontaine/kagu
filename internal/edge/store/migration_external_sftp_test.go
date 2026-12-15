@@ -8,19 +8,7 @@ import (
 // openBeforeExternalSFTP joue toutes les migrations présentes sauf la 082.
 func openBeforeExternalSFTP(t *testing.T) *DB {
 	t.Helper()
-	db := openEmpty(t)
-	names, err := migrationFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		if version := migrationVersion(name); version != externalSFTPVersion {
-			if err := db.apply(context.Background(), name, version); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	return db
+	return openWithout(t, externalSFTPVersion)
 }
 
 // La 082 refait external_destinations pour y admettre le genre « sftp » : la

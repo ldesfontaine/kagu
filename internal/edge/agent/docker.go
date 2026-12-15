@@ -722,7 +722,8 @@ func (t dockerTools) writeAndUp(ctx context.Context, dir *os.Root, job dockerJob
 	lines = redactLines(lines, envSecrets(env, t.logger), redact.EnvMarker)
 	output := append(summary, lines[max(len(lines)-(agentwire.MaxOutputLines-len(summary)), 0):]...)
 	if upErr != nil {
-		return output, failWith(agentwire.ReasonComposeFailed, upErr)
+		captures := t.captureOf(ctx, job.params.Project, nil, dir, agentwire.CaptureDeployFailed)
+		return output, &orderError{reason: agentwire.ReasonComposeFailed, cause: upErr, captures: captures}
 	}
 	job.trail.tick(step.DeployHealth, step.StateSkipped, t.now())
 	// Sans filet, l'ordre n'a pas de route (readDockerOrder) : celle d'une
@@ -862,6 +863,25 @@ func envSecrets(env string, logger *slog.Logger) []string {
 	return redact.Secrets(values)
 }
 
+// envMasking dit ce que envSecrets couvre de ce .env : CaptureMaskingEnv quand
+// chaque valeur l'est, CaptureMaskingPartial quand une valeur non vide est
+// sous redact.MinSecretBytes ou que dotenv refuse le fichier (lecture prudente).
+func envMasking(env string) string {
+	parsed, err := envEntries(env)
+	if err != nil {
+		return agentwire.CaptureMaskingPartial
+	}
+	for _, value := range parsed {
+		// Une valeur sur plusieurs lignes se masque ligne par ligne aussi.
+		for line := range strings.Lines(value) {
+			if line = strings.TrimRight(line, "\r\n"); line != "" && len(line) < redact.MinSecretBytes {
+				return agentwire.CaptureMaskingPartial
+			}
+		}
+	}
+	return agentwire.CaptureMaskingEnv
+}
+
 // envEntries lit un .env comme Compose le lit, avec sa bibliothèque dotenv :
 // la seule lecture d'un .env de l'agent. Le masque (envSecrets) en prend les
 // valeurs, le rapport d'un déploiement les noms (envNamesOf), la fusion d'un
@@ -921,7 +941,7 @@ func dockerResultOf(runID string, output []agentwire.OutputLine, trail deployTra
 	}
 	var failed *orderError
 	if errors.As(err, &failed) {
-		result.Journal = failed.journal
+		result.LogCaptures = failed.captures
 	}
 	if result.State == agentwire.ActionFailed && (isRefusedBeforeWriting(result.Reason) || isUntouched(err)) {
 		result.State = agentwire.ActionRefused

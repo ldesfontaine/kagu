@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -676,5 +677,45 @@ func TestR_GESTE_8(t *testing.T) {
 				t.Fatal("the refused request still waits")
 			}
 		})
+	}
+}
+
+// R-A4-7 : la demande d'une restauration montre l'instantané et le chemin que
+// le jeton a posés, chacun avec son libellé ; un verbe que le registre ne
+// connaît plus n'a aucun champ libellé, l'écran montre son corps brut.
+func TestR_A4_7(t *testing.T) {
+	server := newTestServer(t)
+	_, token := server.issueWriteToken(t, "agent", verb.RestoreResticBackup)
+	file := func(id, body string) {
+		t.Helper()
+		_, err := server.requests.Submit(context.Background(), verbrequest.Submission{
+			Verb: id, ObjectName: "nas", Params: map[string]string{"id": remoteID, "backup": "b1"}, Body: body,
+			TokenID: token.ID, TokenName: token.Name,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	file(verb.RestoreResticBackup, `{"path":"/srv/copie","snapshot":"abc123"}`)
+	file("verb.retired", `{"secret":"x"}`)
+	file(verb.AddServiceAddress, `{"path":"/","host":"x.example.org"}`)
+
+	byVerb := map[string]verbRequestJSON{}
+	for _, request := range server.pendingRequests(t) {
+		byVerb[request.Verb] = request
+	}
+	restore := byVerb[verb.RestoreResticBackup].Fields
+	want := []verbRequestFieldJSON{{Name: "snapshot", Label: "Instantané", Value: "abc123"}, {Name: "path", Label: "Chemin", Value: "/srv/copie"}}
+	if !slices.Equal(restore, want) {
+		t.Errorf("restore fields %+v, want %+v", restore, want)
+	}
+	address := byVerb[verb.AddServiceAddress].Fields
+	wantAddress := []verbRequestFieldJSON{{Name: "host", Label: "Hôte", Value: "x.example.org"}, {Name: "path", Label: "Chemin", Value: "/"}}
+	if !slices.Equal(address, wantAddress) {
+		t.Errorf("address fields %+v, want %+v", address, wantAddress)
+	}
+	retired := byVerb["verb.retired"]
+	if len(retired.Fields) != 0 || string(retired.Body) != `{"secret":"x"}` {
+		t.Errorf("a verb the registry does not know: fields %+v, body %s", retired.Fields, retired.Body)
 	}
 }

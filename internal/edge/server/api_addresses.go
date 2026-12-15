@@ -280,7 +280,7 @@ func (s *Server) protectServiceAddress(w http.ResponseWriter, r *http.Request) {
 	}
 	written := addressProtectedJSON{}
 	if run != nil {
-		sent := actionRunToJSON(*run)
+		sent := actionRunToJSON(r.Context(), *run)
 		written.Run = &sent
 	}
 	s.writeAPI(w, http.StatusOK, written)

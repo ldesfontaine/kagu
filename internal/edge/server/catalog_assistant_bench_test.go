@@ -42,10 +42,16 @@ type assistantModel struct {
 	IconType string
 	// FirstAccount : « open » (R-D6-14 b), vide : l'application naît installée.
 	FirstAccount string
+	// File : le model.yml tel qu'il est au dépôt, pour un modèle officiel ;
+	// il remplace l'en-tête et le fragment d'essai.
+	File string
 }
 
 // modelFile est le model.yml de la ligne.
 func (model assistantModel) modelFile() string {
+	if model.File != "" {
+		return model.File
+	}
 	header := fmt.Sprintf("model: 1\nname: %s\nversion: %d\ntitle: %s\nsummary: Un modèle d'essai.\ncategory: %s\nnature: %s\n",
 		model.Name, model.Version, model.Title, model.Category, model.Nature)
 	if model.FirstAccount != "" {

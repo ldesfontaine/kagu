@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
 )
 
@@ -60,9 +59,12 @@ type OutputLine struct {
 	Stripped bool      `json:"stripped"`
 }
 
-func ordersOf(ctx context.Context, sources Sources, found machine.Status) (Orders, Gesture, error) {
+// ordersOf lit les ordres que la requête retient (Limit y est posée ici) :
+// ceux d'une machine, ou ceux d'un service.
+func ordersOf(ctx context.Context, source OrdersSource, query action.Query) (Orders, Gesture, error) {
 	// Un de plus que montré : il dit s'il en reste.
-	runs, err := sources.Orders.ListActionRuns(ctx, action.Query{MachineID: found.ID, Limit: OrdersShown + 1})
+	query.Limit = OrdersShown + 1
+	runs, err := source.ListActionRuns(ctx, query)
 	if err != nil {
 		return Orders{}, Gesture{}, err
 	}

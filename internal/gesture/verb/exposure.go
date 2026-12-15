@@ -8,6 +8,9 @@ import "github.com/ldesfontaine/kagu/internal/kit/audit"
 // (GET /api/machines/{id}/exposure), jamais ne marque ni ne reconnaît. « Tout
 // marquer attendu » est ces gestes en une fois : inscrit lui aussi, même
 // niveau, car la garde R-A4-1 veut un classement pour chaque route d'écriture.
+// Son Audit nomme l'action des ports (expected_port.create) ; le geste écrit
+// aussi known_ssh_key.create pour chaque clé qu'il reconnaît : le registre
+// ne porte qu'une action par verbe.
 func init() {
 	const reason = "api_token.verb_exposure_reason"
 	Default.MustRegister(Verb{

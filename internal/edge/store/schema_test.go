@@ -127,35 +127,28 @@ func TestSchema_MatchesTheLegacyMigrationsAndTheTrim(t *testing.T) {
 			t.Errorf("001_schema.sql seulement : %s", line)
 		}
 	}
-	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 100 {
-		t.Errorf("%d tables, 100 attendues (99 et schema_migrations)", tables)
+	if tables := count(t, fresh, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`); tables != 103 {
+		t.Errorf("%d tables, 103 attendues (102 et schema_migrations)", tables)
 	}
 	versions, err := fresh.AppliedVersions(context.Background())
-	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92, 93, 94, 95}) {
+	if err != nil || !slices.Equal(versions, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 100}) {
 		t.Fatalf("versions notées : %v %v", versions, err)
 	}
 }
 
-// Deux branches qui réservent le même numéro ne se heurtent pas dans git
-// (les noms diffèrent) : sur une base neuve la seconde échoue, sur une base
-// existante elle est sautée sans erreur. Le test le voit avant la fusion.
-func TestMigrations_NumbersAreWellFormedAndUnique(t *testing.T) {
+// Le nom fait le numéro : trois chiffres, un sujet en minuscules. Deux
+// fichiers au même numéro sont refusés par migrationFiles à l'ouverture
+// (TestMigrations_OneFilePerVersion).
+func TestMigrations_NamesAreWellFormed(t *testing.T) {
 	names, err := migrationFiles()
 	if err != nil {
 		t.Fatal(err)
 	}
 	pattern := regexp.MustCompile(`^(\d{3})_[a-z0-9_]+\.sql$`)
-	seen := map[int]string{}
 	for _, name := range names {
 		if !pattern.MatchString(name) {
 			t.Errorf("%s : le nom doit être NNN_sujet.sql", name)
-			continue
 		}
-		version := migrationVersion(name)
-		if other, taken := seen[version]; taken {
-			t.Errorf("le numéro %03d est pris deux fois : %s et %s", version, other, name)
-		}
-		seen[version] = name
 	}
 }
 

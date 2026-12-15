@@ -43,7 +43,7 @@ func answeringServer(t *testing.T, status int, body string) *Client {
 
 // Un tampon avec de quoi remplir chaque section.
 func filledPending() *pending {
-	filled := &pending{readings: &buffer{}, reports: &reports{}, results: &results{}, images: &images{}, actions: newActionResults(), sshKeys: &sshReports{}, roles: &roleReports{}, host: &hostReports{}, units: &unitReports{}, connections: &connectionReports{}, restic: &resticReports{}, osUpdates: &osUpdateReports{}}
+	filled := &pending{readings: &buffer{}, reports: &reports{}, results: &results{}, images: &images{}, actions: newActionResults(), sshKeys: &sshReports{}, roles: &roleReports{}, host: &hostReports{}, units: &unitReports{}, connections: &connectionReports{}, restic: &resticReports{}, osUpdates: &osUpdateReports{}, captures: newFailureCaptures()}
 	filled.readings.push(sampler.Reading{SampledAt: time.Now(), CPUPercent: 1})
 	filled.reports.Deliver(container.Report{Events: []container.Event{{Action: "start"}}})
 	filled.results.Deliver(probe.Report{Results: []probe.Result{{ProbeID: "p"}}})
@@ -54,6 +54,7 @@ func filledPending() *pending {
 	filled.connections.update(hostconn.Report{Available: true, Connections: []hostconn.Connection{{Port: 3000, Origin: hostconn.OriginInternet}}})
 	filled.osUpdates.update(osupdate.Report{PackageManager: osupdate.PackageManagerApt, Pending: 2, Security: 1, Packages: []osupdate.Package{{Name: "openssl", From: "3.0.14-1", To: "3.0.15-1", Security: true}}})
 	filled.restic.update(agentwire.ResticReport{Source: &agentwire.ResticSourceReport{Version: "restic 0.18.1"}})
+	filled.captures.keep("svc_1", []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureExited, Lines: []string{"boom"}}})
 	return filled
 }
 
@@ -70,6 +71,7 @@ func leftover(left *pending) map[string]bool {
 		agentwire.SectionHostConnections: left.connections.take() != nil,
 		agentwire.SectionRestic:          left.restic.take() != nil,
 		agentwire.SectionOSUpdates:       left.osUpdates.take() != nil,
+		agentwire.SectionLogCaptures:     left.captures.take() != nil,
 	}
 }
 
@@ -92,7 +94,7 @@ func TestSignal_OlderServerRefusesASection_OnlyWhatFollowsIsReplayed(t *testing.
 	if err := signal(context.Background(), client, "session", left, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{agentwire.SectionReadings: false, agentwire.SectionServices: false, agentwire.SectionProbes: true, agentwire.SectionImages: true, agentwire.SectionSSHKeys: true, agentwire.SectionRoles: true, agentwire.SectionSystemd: true, agentwire.SectionHostConnections: true, agentwire.SectionRestic: true, agentwire.SectionOSUpdates: true}
+	want := map[string]bool{agentwire.SectionReadings: false, agentwire.SectionServices: false, agentwire.SectionProbes: true, agentwire.SectionImages: true, agentwire.SectionSSHKeys: true, agentwire.SectionRoles: true, agentwire.SectionSystemd: true, agentwire.SectionHostConnections: true, agentwire.SectionRestic: true, agentwire.SectionOSUpdates: true, agentwire.SectionLogCaptures: true}
 	if got := leftover(left); !maps.Equal(got, want) {
 		t.Fatalf("tampon = %v, attendu %v", got, want)
 	}

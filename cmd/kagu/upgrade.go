@@ -71,6 +71,15 @@ type upgradePaths struct {
 	unitDir        string
 	guardPath      string
 	agentStateDir  string
+	// Le dossier de la politique, où root tient aussi sa liste des clés de
+	// version retirées (brand.RootRetiredKeysPath).
+	policyDir string
+	// policyOwner : l'uid à qui ce dossier doit appartenir, root (0) ; un test
+	// donne le sien.
+	policyOwner uint32
+	// gate est la copie de la porte root (gate_install.go) : upgrade la
+	// recopie par le même chemin signé que « agent grant ».
+	gate copyHost
 }
 
 func systemUpgradePaths() upgradePaths {
@@ -78,7 +87,7 @@ func systemUpgradePaths() upgradePaths {
 		stateFile: brand.UpgradeStateFile, failedFile: brand.UpgradeFailedFile, lockFile: brand.UpgradeLockPath, stagingDir: brand.UpgradeStateDir,
 		setupStateFile: brand.SetupStateFile, configFile: brand.ConfigPath, binary: brand.InstalledBinary,
 		previous: brand.PreviousBinary, unitDir: filepath.Dir(machine.ServerUnitFile), guardPath: brand.AgentGuardPath,
-		agentStateDir: brand.AgentStateDir,
+		agentStateDir: brand.AgentStateDir, policyDir: brand.AgentPolicyDir, gate: newCopyHost(""),
 	}
 }
 

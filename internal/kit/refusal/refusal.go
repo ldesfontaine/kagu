@@ -84,3 +84,19 @@ func FixOf(err error) (fix Fix, ok bool) {
 	}
 	return *refused.fix, true
 }
+
+// Named est un refus qui nomme ce qu'il refuse (les variables qui manquent) ;
+// jamais une valeur.
+type Named interface {
+	Named() []string
+}
+
+// NamesOf rend les noms que le premier refus nommant de la chaîne porte ; vide
+// quand aucun n'en porte.
+func NamesOf(err error) []string {
+	var named Named
+	if !errors.As(err, &named) {
+		return nil
+	}
+	return named.Named()
+}
