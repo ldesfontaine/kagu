@@ -375,16 +375,17 @@ func (s *Service) Deploy(ctx context.Context, serviceID string, variables map[st
 
 // DeployDeclared déploie la déclaration telle quelle (R-D8-1) : le premier
 // geste pour un service jamais déployé, le redéploiement sinon. Le geste est
-// rejugé par send ; l'.env de la machine reste.
-func (s *Service) DeployDeclared(ctx context.Context, serviceID string) (action.Run, error) {
+// rejugé par send ; l'.env de la machine reste. label est le nom de la version
+// (R-D8-10) ; vide, celui de l'outil.
+func (s *Service) DeployDeclared(ctx context.Context, serviceID, label string) (action.Run, error) {
 	declared, err := s.services.GetDeclaredService(ctx, serviceID)
 	if err != nil {
 		return action.Run{}, err
 	}
 	if isDeployed(declared) {
-		return s.Redeploy(ctx, serviceID, nil, "", false)
+		return s.Redeploy(ctx, serviceID, nil, label, false)
 	}
-	return s.Deploy(ctx, serviceID, nil, "", false)
+	return s.Deploy(ctx, serviceID, nil, label, false)
 }
 
 // Redeploy réécrit le compose.yml et relance Compose : les versions ont
@@ -499,7 +500,7 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 		}
 		image.Digest = offeredDigest
 	}
-	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, audit.ActorFrom(ctx), directory.ViaUpgrade)
+	return s.deployImages(ctx, unit.ServiceID, map[string]Image{unitID: image}, "", audit.ActorFrom(ctx), directory.ViaUpgrade)
 }
 
 // DeployImages fait prendre à des unités d'un service déployé une version et
@@ -511,16 +512,18 @@ func (s *Service) Upgrade(ctx context.Context, unitID, version string) (action.R
 // transaction, sous le verrou du service (R-D1-6) ; un ordre qui n'arrive
 // jamais finit sa version en échec et remet les images d'avant. Rejouer les
 // mêmes images pendant que la version est en cours ou active rend son run
-// (R-D8-5) : le nom de la version n'y compte pas. origin est qui demande
+// (R-D8-5) : le nom de la version n'y compte pas, mais un nom refusé l'est
+// d'abord (R-D8-10). label est le nom de la version ; vide, celui de l'outil.
+// origin est qui demande
 // (l'opérateur, un jeton) : il devient l'acteur du geste, que la version
 // recopie comme auteur et que le journal nomme. L'audit dit « service.deploy »
 // (Upgrade, lui, dit « upgrade »).
-func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor) (action.Run, error) {
-	return s.deployImages(ctx, serviceID, images, origin, directory.ViaServiceDeploy)
+func (s *Service) DeployImages(ctx context.Context, serviceID string, images map[string]Image, label string, origin audit.Actor) (action.Run, error) {
+	return s.deployImages(ctx, serviceID, images, label, origin, directory.ViaServiceDeploy)
 }
 
 // deployImages est le geste de DeployImages ; via est ce que l'audit en dit.
-func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
+func (s *Service) deployImages(ctx context.Context, serviceID string, images map[string]Image, label string, origin audit.Actor, via directory.ImageVia) (action.Run, error) {
 	ctx = audit.WithActor(ctx, origin)
 	plan, err := s.judgeImagesDeploy(ctx, serviceID)
 	if err != nil {
@@ -538,6 +541,11 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 	if err != nil {
 		return action.Run{}, err
 	}
+	// Un nom refusé l'est avant le rejeu : le rejeu ne le lit pas, mais un
+	// appel au nom invalide ne rend aucun run.
+	if _, err := ReleaseLabelOf(label, upgraded.Definition(), plan.AddressUnit); err != nil {
+		return action.Run{}, err
+	}
 	replayed, isReplay, err := s.runOfSameImages(ctx, upgraded)
 	if err != nil || isReplay {
 		return replayed, err
@@ -545,7 +553,7 @@ func (s *Service) deployImages(ctx context.Context, serviceID string, images map
 	if !plan.MachineOnline {
 		return action.Run{}, action.ErrMachineOffline
 	}
-	return s.send(ctx, plan.Service.ID, orderSecret{}, "", true, false, &replacement{
+	return s.send(ctx, plan.Service.ID, orderSecret{}, label, true, false, &replacement{
 		compose: compose, dataDirs: dataDirs, sent: upgraded, images: pins, afterSent: s.settleImages(plan.Service, via),
 	})
 }
