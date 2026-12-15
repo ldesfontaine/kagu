@@ -135,6 +135,9 @@ const (
 // jeton.
 const AddServiceAddress = "service.address.add"
 
+// RemoveServiceAddress retire une adresse d'un service ; il défait l'ajout.
+const RemoveServiceAddress = "service.address.remove"
+
 // RestoreResticBackup restaure à côté de l'original, ou à l'essai (trial) :
 // niveau 2. La restauration en place est un autre verbe
 // (restic.backup.restore_in_place, niveau 3).

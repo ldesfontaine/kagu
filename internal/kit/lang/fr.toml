@@ -4205,6 +4205,8 @@ verb_remove = "Retrait"
 
 # Les gestes qu'un jeton d'API demande et qui ne se défont pas : ils attendent l'opérateur.
 [verb_request]
+protected_by_sso = "le SSO de la machine"
+protected_by_password = "un mot de passe (utilisateur « %s »)"
 too_many = "Ce jeton a déjà trop de demandes en attente : traitez-les d'abord."
 expired = "Cette demande a expiré : le jeton doit la redéposer."
 already_decided = "Cette demande a déjà été confirmée ou refusée."
@@ -4261,6 +4263,8 @@ detail_expiry = "Expiration"
 
 # Le libellé de chaque champ du corps d'un verbe à confirmer, montré avec sa valeur.
 [verb_field]
+protected_address = "Adresse protégée"
+protected_by = "Protégé par"
 host = "Hôte"
 number = "Numéro de version"
 model = "Modèle"

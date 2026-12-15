@@ -74,7 +74,35 @@ func (b reachBench) seedReachServices(t *testing.T, machineID string) reachServi
 		t.Fatal(err)
 	}
 	services.link = written.ID
+	b.protectAnAddress(t, machineID, services.app)
 	return services
+}
+
+// protectAnAddress donne à app un « / » au SSO sur un hôte sous le domaine de
+// base de la machine : un jeton qui y ajoute un chemin dépose une demande
+// (R-D5-16, R-D5-21), la machine ne l'y autorise pas au niveau 1.
+func (b reachBench) protectAnAddress(t *testing.T, machineID, serviceID string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := b.machines.SetBaseDomain(ctx, machineID, reachBaseDomain(machineID)); err != nil {
+		t.Fatal(err)
+	}
+	address, err := b.directory.AddAddress(ctx, serviceID, directory.AddressRequest{Host: reachProtectedHost(machineID), Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.SSO = true
+	if err := b.db.UpdateAddressProtection(ctx, address); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reachProtectedHost(machineID string) string {
+	return "wiki." + reachBaseDomain(machineID)
+}
+
+func reachBaseDomain(machineID string) string {
+	return "m" + machineID + ".example.org"
 }
 
 // issueReachToken tire un jeton en écriture avec ces verbes et cette portée.
@@ -134,7 +162,7 @@ func (b reachBench) request(t *testing.T, verbID, machineID string) (method, pat
 	case "proxmox.vm.snapshot_delete":
 		body = `{"snapshot":"kg-20261021-120000"}`
 	case verb.AddServiceAddress:
-		body = `{"host":"x.autre-domaine.example.org","path":"/"}`
+		body = `{"host":"` + reachProtectedHost(machineID) + `","path":"/admin"}`
 	case "link.declare":
 		services := b.services[machineID]
 		body = `{"from_service_id":"` + services.db + `","to_service_id":"` + services.app + `","port":80}`

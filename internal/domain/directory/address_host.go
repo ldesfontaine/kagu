@@ -152,6 +152,34 @@ func (d *Directory) AddressUnderBaseDomain(ctx context.Context, serviceID, host 
 	return d.HostUnderBaseDomainOf(ctx, service.MachineID, host)
 }
 
+// ProtectedAddressOf rend la première adresse du service qui porte le SSO ou
+// un mot de passe (R-D5-21), sans comparer l'hôte : le bien protégé est
+// l'unité que le service expose, et toute adresse du service y mène. Un hôte
+// voisin nu est la même porte qu'un chemin nu (R-D5-16, ARB-ETAPE-T07). Faux
+// sans adresse protégée ; ErrNotFound si le service n'existe pas.
+func (d *Directory) ProtectedAddressOf(ctx context.Context, serviceID string) (Address, bool, error) {
+	if _, err := d.store.GetDeclaredService(ctx, serviceID); err != nil {
+		return Address{}, false, err
+	}
+	addresses, err := d.store.ListAddresses(ctx, serviceID)
+	if err != nil {
+		return Address{}, false, err
+	}
+	for _, address := range addresses {
+		if address.SSO || address.BasicUser != "" {
+			return address, true, nil
+		}
+	}
+	return Address{}, false, nil
+}
+
+// AddressOf rend une adresse du service ; ErrAddressNotFound si elle n'est
+// pas la sienne.
+func (d *Directory) AddressOf(ctx context.Context, serviceID, addressID string) (Address, error) {
+	_, address, err := d.serviceAddress(ctx, serviceID, addressID)
+	return address, err
+}
+
 // HostUnderBaseDomainOf est le même jugement pour une machine, quand le
 // service n'existe pas encore : celui d'un service que le plan d'un fichier
 // crée.
