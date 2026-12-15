@@ -29,15 +29,14 @@ type deployUnitRequest struct {
 	Digest  string `json:"digest"`
 }
 
-// deployReplyJSON est la réponse d'un jeton à service.deploy : l'ordre, le
-// rang de la version qu'il écrit (null avant qu'elle existe : la sauvegarde
-// d'avant part d'abord), son nom et son état.
+// deployReplyJSON est la réponse d'un jeton à service.deploy : le contrat des
+// verbes (verbReplyJSON, l'ordre en run_id), plus le rang de la version qu'il
+// écrit (null avant qu'elle existe : la sauvegarde d'avant part d'abord) et
+// son nom.
 type deployReplyJSON struct {
-	RunID       string `json:"run_id"`
-	Release     *int   `json:"release"`
-	Label       string `json:"label"`
-	State       string `json:"state"`
-	ReverseWith string `json:"reverse_with"`
+	verbReplyJSON
+	Release *int   `json:"release"`
+	Label   string `json:"label"`
 }
 
 // hasExactVersionKeys tient la casse que encoding/json ignore : les clés sont
@@ -132,7 +131,10 @@ func (s *Server) deployBy(ctx context.Context, serviceID string, request deployU
 // part d'abord), l'ordre est neuf : 202, et son nom est celui qu'a donné
 // l'appel. Une version trouvée dit le sien.
 func (s *Server) replyDeploy(w http.ResponseWriter, offered verb.Verb, run action.Run, given string, before, after []deploy.Release) {
-	reply := deployReplyJSON{RunID: run.ID, Label: strings.TrimSpace(given), State: string(deploy.ReleasePending), ReverseWith: offered.Reverse}
+	reply := deployReplyJSON{
+		verbReplyJSON: verbReplyJSON{Verb: offered.ID, RunID: &run.ID, State: string(deploy.ReleasePending), ReverseWith: offered.Reverse},
+		Label:         strings.TrimSpace(given),
+	}
 	status := http.StatusAccepted
 	if index := slices.IndexFunc(after, func(release deploy.Release) bool { return release.RunID == run.ID }); index >= 0 {
 		written := after[index]
