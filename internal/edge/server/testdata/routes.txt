@@ -123,6 +123,8 @@ DELETE /api/directory/projects/{id}
 POST /api/directory/projects/{id}/environments
 DELETE /api/environments/{id}
 GET /api/environments/{id}/delete-plan
+GET /api/environments/{id}/copy-plan
+POST /api/environments/{id}/actions/copy
 GET /api/directory/projects/{id}/delete-plan
 GET /api/directory/placement-choices
 GET /api/directory/proposed-port
@@ -220,6 +222,7 @@ DELETE /api/auth/totp
 GET /api/audit
 GET /api/audit/forwarding
 GET /api/actions
+GET /api/actions/{id}
 GET /api/agents/server-key
 GET /api/backups
 GET /api/backups/overview

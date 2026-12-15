@@ -75,6 +75,10 @@ func (s *Service) Create(ctx context.Context, request Request) (string, Token, e
 	if err != nil {
 		return "", Token{}, err
 	}
+	usage, err := usageOf(request.Usage)
+	if err != nil {
+		return "", Token{}, err
+	}
 	verbs, err := verbsOf(scope, request.Verbs)
 	if err != nil {
 		return "", Token{}, err
@@ -82,6 +86,11 @@ func (s *Service) Create(ctx context.Context, request Request) (string, Token, e
 	reach, err := s.reachOf(ctx, scope, request.Reach)
 	if err != nil {
 		return "", Token{}, err
+	}
+	if usage == UsageCI {
+		if err := judgeCIShape(scope, verbs, reach); err != nil {
+			return "", Token{}, err
+		}
 	}
 	now := s.now()
 	expiresAt, err := expiryOf(request.Days, now)
@@ -93,14 +102,14 @@ func (s *Service) Create(ctx context.Context, request Request) (string, Token, e
 		return "", Token{}, fmt.Errorf("generate api token: %w", err)
 	}
 	token := Token{
-		ID: secret.id, Hash: secret.hash, Prefix: secret.prefix, Scope: scope,
+		ID: secret.id, Hash: secret.hash, Prefix: secret.prefix, Scope: scope, Usage: usage,
 		Name: strings.TrimSpace(request.Name), CreatedAt: now, ExpiresAt: expiresAt,
 		Verbs: verbs, Reach: reach,
 	}
 	if err := s.insertUnderCeiling(ctx, token); err != nil {
 		return "", Token{}, err
 	}
-	s.logger.Info("api token created", "token_id", token.ID, "name", token.Name, "scope", string(scope), "verbs", strings.Join(verbs, ","), "reach", reachSummary(reach), "expires_at", expiresAt)
+	s.logger.Info("api token created", "token_id", token.ID, "name", token.Name, "scope", string(scope), "usage", string(usage), "verbs", strings.Join(verbs, ","), "reach", reachSummary(reach), "expires_at", expiresAt)
 	s.auditor.Record(ctx, createEvent(token))
 	return secret.cleartext, token, nil
 }
@@ -148,6 +157,12 @@ func (s *Service) SetReach(ctx context.Context, id string, requested Reach) (Tok
 	reach, err := s.reachOf(ctx, token.Scope, requested)
 	if err != nil {
 		return Token{}, err
+	}
+	// Un jeton de CI garde sa forme à tout changement de portée (R-D8-4).
+	if token.Usage == UsageCI {
+		if err := judgeCIShape(token.Scope, token.Verbs, reach); err != nil {
+			return Token{}, err
+		}
 	}
 	if err := s.store.UpdateAPITokenReach(ctx, id, reach); err != nil {
 		return Token{}, err
@@ -236,7 +251,7 @@ func createEvent(created Token) audit.Event {
 	expires := created.ExpiresAt.UTC().Format(time.RFC3339)
 	return audit.Event{
 		Action: audit.APITokenCreate, ObjectID: created.ID, ObjectName: created.Name,
-		Details: audit.Details{"scope": string(created.Scope), "verbs": strings.Join(created.Verbs, ","), "reach": reachSummary(created.Reach), "expires_at": expires},
+		Details: audit.Details{"scope": string(created.Scope), "usage": string(created.Usage), "verbs": strings.Join(created.Verbs, ","), "reach": reachSummary(created.Reach), "expires_at": expires},
 	}
 }
 

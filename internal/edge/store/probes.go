@@ -27,7 +27,13 @@ const probeFrom = ` FROM probes p
 	LEFT JOIN probe_certificates c ON c.probe_id = p.id`
 
 func (db *DB) InsertProbe(ctx context.Context, item probe.Probe) error {
-	_, err := db.sql.ExecContext(ctx, `
+	return insertProbe(ctx, db.sql, item)
+}
+
+// insertProbe écrit la sonde sur la connexion ou dans la transaction de
+// l'appelant.
+func insertProbe(ctx context.Context, to execer, item probe.Probe) error {
+	_, err := to.ExecContext(ctx, `
 		INSERT INTO probes (id, name, kind, target, machine_id, service_id, status,
 			interval_seconds, timeout_seconds, failure_threshold, recovery_threshold,
 			method, expected_status, expected_body, follow_redirects, tls, created_at)
@@ -150,8 +156,14 @@ func (db *DB) DeclaredServiceExists(ctx context.Context, id string) (bool, error
 }
 
 func (db *DB) CountProbesOnMachine(ctx context.Context, machineID string) (int, error) {
+	return countProbesOnMachine(ctx, db.sql, machineID)
+}
+
+// countProbesOnMachine compte les sondes que la machine fait tourner, sur la
+// connexion ou dans la transaction de l'appelant.
+func countProbesOnMachine(ctx context.Context, q planQuerier, machineID string) (int, error) {
 	var carried int
-	if err := db.sql.QueryRowContext(ctx,
+	if err := q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM probes WHERE machine_id = ?`, machineID,
 	).Scan(&carried); err != nil {
 		return 0, fmt.Errorf("count probes on machine: %w", err)

@@ -42,7 +42,13 @@ func TestR_D3_3_TheWordpressSecretIsDrawnOnceUnderBothNames(t *testing.T) {
 	if err != nil || orphan != "" || len(again) != 0 {
 		t.Errorf("a present secret is drawn again: %v, orphan %q, %v", again, orphan, err)
 	}
-	if _, _, orphan, _ := drawMissing(map[string]string{"WORDPRESS_DB_PASSWORD": drawn}, nil, generate, true); orphan != "WORDPRESS_DB_PASSWORD" {
-		t.Errorf("a name missing over existing data is drawn: orphan %q", orphan)
+	// Un alias qui manque sur des données déjà là reçoit la valeur présente
+	// (FIX-ARB192-P9) ; un secret sans aucun nom dans l'.env reste refusé.
+	copied, _, orphan, err := drawMissing(map[string]string{"WORDPRESS_DB_PASSWORD": drawn}, nil, generate, true)
+	if err != nil || orphan != "" || copied["MARIADB_PASSWORD"] != drawn {
+		t.Errorf("a missing alias is not copied over existing data: %v, orphan %q, %v", copied, orphan, err)
+	}
+	if _, _, orphan, _ := drawMissing(nil, nil, generate, true); orphan == "" {
+		t.Errorf("a secret absent from the .env is drawn over existing data")
 	}
 }

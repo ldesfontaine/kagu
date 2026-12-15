@@ -20,6 +20,30 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/seal"
 )
 
+// migratedDatabase est le fichier d'une base neuve, migrée une seule fois
+// par processus : rejouer toutes les migrations à chaque test coûte près
+// d'une seconde, et le paquet frôlait le délai de 10 min de go test.
+var migratedDatabase = sync.OnceValues(func() ([]byte, error) {
+	directory, err := os.MkdirTemp("", "store-template")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(directory)
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	db, err := Open(context.Background(), root)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	return root.ReadFile(fileName)
+})
+
 func openTestDB(t *testing.T) *DB {
 	t.Helper()
 	root, err := os.OpenRoot(t.TempDir())
@@ -27,6 +51,13 @@ func openTestDB(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
+	migrated, err := migratedDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile(fileName, migrated, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)

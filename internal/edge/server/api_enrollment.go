@@ -157,9 +157,14 @@ func (s *Server) writeToken(w http.ResponseWriter, r *http.Request, token machin
 	if s.failed(w, r, err, nil) {
 		return
 	}
-	cloudInit, err := machine.CloudInit(s.releasesURL, version.Number(), serverURL, fingerprint, set, cleartext)
-	if s.failed(w, r, err, nil) {
-		return
+	// Le bloc cloud-init est celui d'une VM neuve : un ré-enrôlement (des
+	// lignes à jouer avant) ne l'offre pas, l'écran non plus.
+	cloudInit := ""
+	if len(reenrollLines) == 0 {
+		cloudInit, err = machine.CloudInit(s.releasesURL, version.Number(), serverURL, fingerprint, set, cleartext)
+		if s.failed(w, r, err, nil) {
+			return
+		}
 	}
 	s.writeAPI(w, http.StatusCreated, tokenResponse{
 		ID:            token.ID,

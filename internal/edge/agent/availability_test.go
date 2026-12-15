@@ -557,25 +557,19 @@ func TestGateStatus_AnOldGateIsSaidAndHelloIsAskedOncePerMinute(t *testing.T) {
 			t.Fatalf("a gate without vzdump: %q", got)
 		}
 	}
-	// La ligne du résultat s'écrit après la réponse : on l'attend.
-	linesAtLeast := func(want int) int {
-		var asked int
-		waittest.Until(t, fmt.Sprintf("%d audit lines", want), func() bool {
+	// La porte écrit la ligne « answered » après sa réponse : l'agent peut
+	// revenir avant qu'elle soit au journal.
+	auditLinesAre := func(want int) func() bool {
+		return func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			asked = auditLines
-			return asked >= want
-		})
-		return asked
+			return auditLines == want
+		}
 	}
-	if asked := linesAtLeast(2); asked != 2 {
-		t.Fatalf("%d audit lines, want 2: one hello, accepted then answered", asked)
-	}
+	waittest.Until(t, "2 audit lines: one hello, accepted then answered", auditLinesAre(2))
 	now = now.Add(2 * time.Minute)
 	old.vzdumpReason()
-	if asked := linesAtLeast(4); asked != 4 {
-		t.Fatalf("after a minute the gate was not asked again: %d", asked)
-	}
+	waittest.Until(t, "4 audit lines: after a minute the gate is asked again", auditLinesAre(4))
 
 	options.Handlers = map[string]gate.Handler{gate.GestureVzdump: gate.VzdumpHandler(nil)}
 	current := newGateStatus(serveGate(t, options))

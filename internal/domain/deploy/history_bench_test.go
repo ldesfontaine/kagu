@@ -163,7 +163,7 @@ func (b *histBench) report(t *testing.T, runID string, state agentwire.ActionSta
 	t.Helper()
 	var captures []agentwire.LogCapture
 	if len(journal) > 0 {
-		captures = []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: 1, Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
+		captures = []agentwire.LogCapture{{Unit: "app", Reason: agentwire.CaptureRolledBack, CapturedAt: b.now.Unix(), Lines: journal, Masking: agentwire.CaptureMaskingEnv}}
 	}
 	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runID, State: state, Reason: reason, LogCaptures: captures}}}
 	agentCtx := audit.WithActor(context.Background(), audit.Agent(histMachineID))
