@@ -763,3 +763,19 @@ func TestR_G2_9_ThreeRefusalsSuspendTheTokenUntilTheOperatorResumesIt(t *testing
 		t.Fatalf("unknown token: %d", unknown.Code)
 	}
 }
+
+// R-G2-9 : relancer un jeton qui n'est pas suspendu rend 409
+// verb_request.not_suspended, sans audit.
+func TestR_G2_9_ResumingATokenThatIsNotSuspendedChangesNothing(t *testing.T) {
+	server := newTestServer(t)
+	_, token := server.issueWriteToken(t, "agent", "machine.delete")
+	before := server.latestAuditID(t)
+
+	got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/"+token.ID+"/actions/resume-requests", nil)
+	if got.Code != http.StatusConflict || errorCode(t, got) != "verb_request.not_suspended" {
+		t.Fatalf("resume of a live token: %d %s", got.Code, got.Body.String())
+	}
+	if events := server.auditSince(t, before); len(events) != 0 {
+		t.Fatalf("audit %+v, want none", events)
+	}
+}

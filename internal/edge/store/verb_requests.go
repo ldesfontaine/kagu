@@ -164,20 +164,29 @@ func (db *DB) NoteVerbRequestRefusal(ctx context.Context, tokenID string, at, si
 	return suspended, err
 }
 
-func (db *DB) ResumeVerbRequests(ctx context.Context, tokenID string) error {
-	return db.inTx(ctx, "resume verb requests", func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE api_tokens SET requests_suspended_at = NULL WHERE id = ?`, tokenID)
-		if err != nil {
-			return fmt.Errorf("resume verb requests: %w", err)
+func (db *DB) ResumeVerbRequests(ctx context.Context, tokenID string) (string, error) {
+	var tokenName string
+	err := db.inTx(ctx, "resume verb requests", func(tx *sql.Tx) error {
+		var suspendedAt sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT name, requests_suspended_at FROM api_tokens WHERE id = ?`, tokenID).Scan(&tokenName, &suspendedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return verbrequest.ErrNotFound
 		}
-		if err := notFoundIfNoRow(result, verbrequest.ErrNotFound); err != nil {
-			return err
+		if err != nil {
+			return fmt.Errorf("read verb requests suspension: %w", err)
+		}
+		if !suspendedAt.Valid {
+			return verbrequest.ErrNotSuspended
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET requests_suspended_at = NULL WHERE id = ? AND requests_suspended_at IS NOT NULL`, tokenID); err != nil {
+			return fmt.Errorf("resume verb requests: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM verb_request_refusals WHERE token_id = ?`, tokenID); err != nil {
 			return fmt.Errorf("forget verb request refusals: %w", err)
 		}
 		return nil
 	})
+	return tokenName, err
 }
 
 func queryVerbRequest(row *sql.Row) (verbrequest.Request, error) {

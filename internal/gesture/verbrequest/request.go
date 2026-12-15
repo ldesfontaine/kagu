@@ -75,5 +75,7 @@ var (
 	// refusée, rien n'est rejoué.
 	ErrVerbRemoved = refusal.Conflict("verb_request.verb_removed", "the verb of the request is no longer offered: the request is refused")
 	ErrLapsed      = refusal.Conflict("verb_request.lapsed", "the token that filed the request no longer allows it: the request is closed")
-	ErrDecided     = refusal.Conflict("verb_request.already_decided", "the request was already confirmed or rejected")
+	// « Relancer » vise un jeton qui n'est pas suspendu : rien n'est changé.
+	ErrNotSuspended = refusal.Conflict("verb_request.not_suspended", "the requests of this token are not suspended")
+	ErrDecided      = refusal.Conflict("verb_request.already_decided", "the request was already confirmed or rejected")
 )

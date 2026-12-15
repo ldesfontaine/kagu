@@ -319,3 +319,25 @@ func TestR_G2_9_SuspensionBelongsToOneTokenAndResumeNeedsAToken(t *testing.T) {
 		t.Fatalf("jeton inconnu : %v", err)
 	}
 }
+
+// « Relancer » un jeton qui n'est pas suspendu ne change rien : refus 409, ni
+// audit, ni annonce, et les refus en cours du jeton restent comptés.
+func TestR_G2_9_ResumingATokenThatIsNotSuspendedChangesNothing(t *testing.T) {
+	b := newBench(t)
+	ctx := context.Background()
+	b.submitAndReject(t, "m1")
+	b.submitAndReject(t, "m2")
+	announced := b.changes.changes.Load()
+
+	if err := b.Resume(ctx, b.tokenID); !errors.Is(err, verbrequest.ErrNotSuspended) {
+		t.Fatalf("jeton non suspendu : %v, attendu ErrNotSuspended", err)
+	}
+	if got := b.changes.changes.Load(); got != announced {
+		t.Fatalf("%d annonces de plus, aucune attendue", got-announced)
+	}
+	// Les deux refus ne sont pas effacés : le troisième suspend encore.
+	b.submitAndReject(t, "m3")
+	if _, err := b.Submit(ctx, b.submission("m4")); !errors.Is(err, verbrequest.ErrSuspended) {
+		t.Fatalf("après le troisième refus : %v, attendu ErrSuspended", err)
+	}
+}
