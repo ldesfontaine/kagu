@@ -512,7 +512,7 @@ func TestR_D5_9_TheFixedRouteIsWrittenWithTheSecretOfTheProxyEnv(t *testing.T) {
 		if !strings.Contains(got, forwardSecret) || strings.Contains(got, "{{") {
 			t.Fatalf("the written route:\n%s", got)
 		}
-		for _, form := range witnessForms(forwardSecret) {
+		for _, form := range testkit.WitnessForms(forwardSecret) {
 			if resultSays(result, form) {
 				t.Fatalf("the result carries the secret (%q): %+v", form, result)
 			}
