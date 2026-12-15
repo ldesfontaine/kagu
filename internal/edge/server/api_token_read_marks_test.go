@@ -67,7 +67,8 @@ func newHostileTextBench(t *testing.T) hostileTextBench {
 	if _, err := server.db.InsertRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
-	result := action.Result{RunID: run.ID, State: action.StateSucceeded, Output: []action.LogLine{{Stream: "stdout", Line: injected}}}
+	// Le run échoue : sa raison, écrite par l'agent, porte aussi le témoin.
+	result := action.Result{RunID: run.ID, State: action.StateFailed, Reason: injected, Output: []action.LogLine{{Stream: "stdout", Line: injected}}}
 	if _, _, err := server.db.ApplyRunResult(ctx, remoteID, result, testNow.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}

@@ -47,7 +47,7 @@ func (b reachBench) readRun(t *testing.T, id, bearer, query string) (*runStateJS
 	got := b.callPath(http.MethodGet, "/api/actions/"+id+query, "", bearer)
 	var state runStateJSON
 	if got.Code == http.StatusOK {
-		if err := json.Unmarshal(got.Body.Bytes(), &state); err != nil {
+		if err := json.Unmarshal(plainJSON(t, got.Body.String()), &state); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -209,11 +209,13 @@ func init() {
 			ThirdParty: texts(untrusted.CommandOutput, "runs[].output[].line", "runs[].reason"),
 			Rows:       []Rows{{Path: "runs[]", Machine: "machine_id", Service: "service_id"}},
 		},
-		// Un run seul : sa sortie et le détail de ses étapes sont écrits par
-		// l'agent (ARB-305). Le handler juge le run contre la portée (runInReach).
+		// Un run seul : sa sortie, sa raison et le détail de ses étapes sont
+		// écrits par l'agent (ARB-305), sa version porte les textes de
+		// service.release.read (ARB-386). Le handler juge le run contre la
+		// portée (runInReach).
 		{
 			ID: "run.read", Route: "GET /api/actions/{id}", Token: true, Filter: FilterEnvironment, ByHandler: true,
-			ThirdParty: texts(untrusted.CommandOutput, "run.output[].line", "steps[].detail"),
+			ThirdParty: slices.Concat(texts(untrusted.CommandOutput, "run.output[].line", "run.reason", "steps[].detail"), releaseText("release.")),
 		},
 		{
 			ID: "agent.updates.read", Route: "GET /api/agent-updates", Token: true, Filter: FilterMachine,
