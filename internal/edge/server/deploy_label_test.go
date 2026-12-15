@@ -50,8 +50,8 @@ func TestR_D8_10_TheCINamesTheVersion(t *testing.T) {
 
 	replay := callBearerBody(named.Server, http.MethodPost, deployPath(named.serviceID), bearer, deployLabelBody("6.0.0"))
 	again := deployReplyOf(t, replay)
-	if replay.Code != http.StatusOK || again.RunID != reply.RunID || again.Label != "5.2.3" {
-		t.Errorf("replay with another label: %d %+v, want 200 and run %s named 5.2.3", replay.Code, again, reply.RunID)
+	if replay.Code != http.StatusOK || *again.RunID != *reply.RunID || again.Label != "5.2.3" {
+		t.Errorf("replay with another label: %d %+v, want 200 and run %s named 5.2.3", replay.Code, again, *reply.RunID)
 	}
 	if labels := named.releaseLabels(t); len(labels) != 2 || labels[0] != "5.2.3" {
 		t.Errorf("a replay wrote a release: %v", labels)
@@ -102,7 +102,7 @@ func TestR_D8_10_ANameWrittenByATokenIsReadMarked(t *testing.T) {
 	if sent.Code != http.StatusAccepted {
 		t.Fatalf("deploy: %d %s", sent.Code, sent.Body.String())
 	}
-	runID := deployReplyOf(t, sent).RunID
+	runID := *deployReplyOf(t, sent).RunID
 
 	reader := bench.issueReadToken(t, "lecture")
 	for name, path := range map[string]string{

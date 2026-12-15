@@ -3944,7 +3944,7 @@ version déclarée de l'unité puis redéploie son service.
   seul : l'interface la laisse facultative) ; `422 deploy.unit_unknown` pour un
   nom que le service ne déclare pas (`deploy.ImagesOfUnitNames`) ; les refus de
   forme sont ceux de `DeployImages`. Réponse `202`
-  `{run_id, release, state: "pending", reverse_with: "service.revert"}`, `200`
+  `{verb: "service.deploy", run_id, state: "pending", object_id: null, reverse_with: "service.revert", release, label}` (le contrat des verbes, plus `release` et `label`), `200`
   avec le même corps pour le run d'une version déjà écrite (rejeu) ; `release`
   est null tant que la sauvegarde d'avant part d'abord ; `409
   deploy.service_busy` si un autre geste tient le service. Rien n'est écrit
