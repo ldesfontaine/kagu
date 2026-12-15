@@ -270,11 +270,11 @@ kagu setup --domain kagu.example.org [--proxy managed|existing] [--sso <adresse>
 | `--sso` | tire `/etc/kagu/forward.secret`, l'écrit aussi dans l'`.env` du proxy ; la route fixe porte le `forwardAuth` et l'en-tête du secret, et laisse passer `/agent/`, `/ping/`, `/statut`, `/releases/` (le binaire qu'`install.sh` télécharge, R-B1-12), et ce que charge la page de statut : `/assets/`, `/theme.js`, `/favicon.svg` |
 
 **Limite du jour, mode `--sso` avec le proxy de Kagu** : la route fixe cite
-le secret par `{{kagu:KAGU_FORWARD_SECRET}}`, que l'agent ne remplace pas
-encore (T06-33). Traefik lit ses fichiers dynamiques comme des gabarits Go et
+le secret par `{{kagu:KAGU_FORWARD_SECRET}}`, que l'agent remplit depuis l'`.env`
+du proxy, écrit après le premier déploiement, que l'agent refuse alors. Traefik lit ses fichiers dynamiques comme des gabarits Go et
 **ne charge pas** un fichier de routes qui porte un `{{` (D5:112) : l'interface
 ne s'ouvre pas. `setup --sso` sans `--proxy existing` est donc refusé avant tout
-geste (`setup.sso_needs_file_refs`) ; le refus s'enlève avec T06-33. Jusque-là,
+geste (`setup.sso_needs_proxy_env`) ; le refus s'enlève avec FIX-T0711-SSO-ORDRE. Jusque-là,
 `--proxy existing` avec la route affichée et le secret collé à la main.
 
 Le nom est vérifié **avant** toute demande de certificat (Let's Encrypt limite

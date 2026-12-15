@@ -1028,8 +1028,8 @@ func domainThen(domain, answers string) terminalOpener {
 }
 
 // R-B1-1 : --sso sans --proxy existing est refusé avant tout geste, avec le
-// refus qui nomme --proxy existing et T06-33 ; setup.json reste ce qu'il était.
-func TestR_B1_1_SSOWithTheManagedProxyIsRefusedUntilFileRefs(t *testing.T) {
+// refus qui nomme --proxy existing ; setup.json reste ce qu'il était.
+func TestR_B1_1_SSOWithTheManagedProxyIsRefusedBeforeAnyGesture(t *testing.T) {
 	const sso = "https://sso.example.org/api/authz/forward-auth"
 	for _, args := range [][]string{
 		{"--domain", "kagu.example.org", "--sso", sso},
@@ -1038,7 +1038,7 @@ func TestR_B1_1_SSOWithTheManagedProxyIsRefusedUntilFileRefs(t *testing.T) {
 		b := newSetupBench(t)
 		out, err := b.run(noTerminal, "", args...)
 		var refused *refusal
-		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--proxy existing") || !strings.Contains(refused.message, "T06-33") {
+		if !errors.As(err, &refused) || !strings.Contains(refused.message, "--proxy existing") || strings.Contains(refused.message, "T06-33") {
 			t.Fatalf("%v: got %v", args, err)
 		}
 		if len(b.system.calls) != 0 {
@@ -1053,7 +1053,7 @@ func TestR_B1_1_SSOWithTheManagedProxyIsRefusedUntilFileRefs(t *testing.T) {
 	b := newSetupBench(t)
 	_, err := b.run(noTerminal, "", "--domain", "kagu.example.org", "--proxy", "existing", "--sso", sso)
 	var refused *refusal
-	if errors.As(err, &refused) && strings.Contains(refused.message, "T06-33") {
+	if errors.As(err, &refused) && strings.Contains(refused.message, "--sso demande") {
 		t.Fatalf("--proxy existing refused: %v", err)
 	}
 }
