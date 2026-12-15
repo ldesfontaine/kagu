@@ -72,20 +72,3 @@ func TestServiceFit_LeavesASmallDocumentAlone(t *testing.T) {
 		t.Errorf("truncated %v", fitted.Truncated)
 	}
 }
-
-// Le dossier rendu à un jeton ne garde aucun texte de tiers, et l'original
-// n'est pas modifié.
-func TestServiceWithoutThirdPartyText_DoesNotTouchTheOriginal(t *testing.T) {
-	document := bulkyDocument()
-	document.Gesture.Steps = []StepLine{{Key: "step.x", Detail: "secret?"}}
-
-	held := document.withoutThirdPartyText()
-
-	if held.Gesture.Run.Output.State != StateWithheld || held.Gesture.Failure.Output.State != StateWithheld ||
-		held.Gesture.Steps[0].Detail != "" || held.Orders.Runs[0].Output.State != StateWithheld {
-		t.Errorf("rendu à un jeton : %+v", held.Gesture)
-	}
-	if len(document.Gesture.Run.Output.Lines) != 300 || document.Gesture.Steps[0].Detail != "secret?" {
-		t.Errorf("l'original est modifié")
-	}
-}
