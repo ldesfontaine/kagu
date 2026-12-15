@@ -12,8 +12,8 @@ import (
 // clocksync.AgentClockTolerance de part et d'autre ; dans cette fenêtre, le
 // serveur retient chaque couple (machine, aléa) déjà servi, le temps que
 // l'horodatage signé avec lui sorte de la tolérance (nonceMemory). Un couple
-// n'y entre // qu'après une signature vérifiée : l'ensemble ne grossit que par les
-// connexions légitimes, un anonyme n'y met rien.
+// n'y entre qu'après une signature vérifiée : l'ensemble ne grossit que par
+// les connexions légitimes, un anonyme n'y met rien.
 //
 // L'ensemble vit en mémoire : un redémarrage du serveur l'oublie, et une
 // preuve vue juste avant reste rejouable jusqu'à la fin de sa tolérance,
