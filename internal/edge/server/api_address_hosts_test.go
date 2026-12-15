@@ -612,6 +612,28 @@ func (b *addressBench) requireAddressesOf(t *testing.T, label, serviceID string,
 	}
 }
 
+// requireAddRequestOnWiki ajoute host+path au wiki protégé par jeton et
+// vérifie la demande déposée : rien d'écrit, une seule carte, qui dit l'hôte,
+// le chemin et l'adresse qui protège.
+func (b *addressBench) requireAddRequestOnWiki(t *testing.T, label, bearer, host, path string) {
+	t.Helper()
+	b.requireRequestFor(t, label, b.add(b.wiki, bearer, host, path), addAddressVerb)
+	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/")
+
+	pending := b.pendingRequests(t)
+	if len(pending) != 1 {
+		t.Fatalf("%d demande(s), une attendue", len(pending))
+	}
+	want := []verbRequestFieldJSON{
+		{Name: "host", Label: "Hôte", Value: host}, {Name: "path", Label: "Chemin", Value: path},
+		{Name: "protected_address", Label: "Adresse protégée", Value: protectedWikiHost + "/"},
+		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
+	}
+	if !slices.Equal(pending[0].Fields, want) {
+		t.Errorf("%s : carte %+v, %+v attendu", label, pending[0].Fields, want)
+	}
+}
+
 // R-D5-21 : un chemin nu sur un hôte dont une adresse est au SSO passerait
 // devant elle (le plus long gagne) : par jeton, même sous le domaine de base,
 // c'est une demande, et rien n'est écrit. La carte dit l'hôte, le chemin et ce
@@ -621,21 +643,7 @@ func TestR_D5_21_ATokenAddingAPathOnAProtectedHostDepositsARequest(t *testing.T)
 	b.protectedWiki(t)
 	bearer := b.tokenFor(t)
 
-	b.requireRequestFor(t, "chemin sur l'hôte protégé", b.add(b.wiki, bearer, "Wiki.Apps.Example.org.", "/admin"), addAddressVerb)
-	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/")
-
-	pending := b.pendingRequests(t)
-	if len(pending) != 1 {
-		t.Fatalf("%d demande(s), une attendue", len(pending))
-	}
-	want := []verbRequestFieldJSON{
-		{Name: "host", Label: "Hôte", Value: "Wiki.Apps.Example.org."}, {Name: "path", Label: "Chemin", Value: "/admin"},
-		{Name: "protected_address", Label: "Adresse protégée", Value: protectedWikiHost + "/"},
-		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
-	}
-	if !slices.Equal(pending[0].Fields, want) {
-		t.Errorf("carte %+v, %+v attendu", pending[0].Fields, want)
-	}
+	b.requireAddRequestOnWiki(t, "chemin sur l'hôte protégé", bearer, "Wiki.Apps.Example.org.", "/admin")
 }
 
 // R-D5-21 : toute adresse d'un service mène à la même unité ; un autre hôte
@@ -646,21 +654,7 @@ func TestR_D5_21_ATokenAddingAnotherHostOfAProtectedServiceDepositsARequest(t *t
 	b.protectedWiki(t)
 	bearer := b.tokenFor(t)
 
-	b.requireRequestFor(t, "autre hôte du service protégé", b.add(b.wiki, bearer, "files.apps.example.org", "/"), addAddressVerb)
-	b.requireAddressesOf(t, "avant confirmation", b.wiki, protectedWikiHost+"/")
-
-	pending := b.pendingRequests(t)
-	if len(pending) != 1 {
-		t.Fatalf("%d demande(s), une attendue", len(pending))
-	}
-	want := []verbRequestFieldJSON{
-		{Name: "host", Label: "Hôte", Value: "files.apps.example.org"}, {Name: "path", Label: "Chemin", Value: "/"},
-		{Name: "protected_address", Label: "Adresse protégée", Value: protectedWikiHost + "/"},
-		{Name: "protected_by", Label: "Protégé par", Value: "le SSO de la machine"},
-	}
-	if !slices.Equal(pending[0].Fields, want) {
-		t.Errorf("carte %+v, %+v attendu", pending[0].Fields, want)
-	}
+	b.requireAddRequestOnWiki(t, "autre hôte du service protégé", bearer, "files.apps.example.org", "/")
 }
 
 // Négatifs : un autre service sous le domaine de base reste au niveau 1, et la
