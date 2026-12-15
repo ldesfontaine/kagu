@@ -172,14 +172,14 @@ func TestR_D8_5_AReplayDuringTheBackupBeforeReturnsTheSameRun(t *testing.T) {
 	deployer := bench.deploy.(*deploy.Service)
 	operator := audit.Operator("lucas")
 
-	first, err := deployer.DeployImages(ctx, bench.serviceID, images, operator)
+	first, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
 	if err != nil || first.Kind != agentwire.KindResticBackup {
 		t.Fatalf("premier appel : %+v, %v : il faut la sauvegarde d'avant", first, err)
 	}
 	backup := bench.source.next(t, agentwire.KindResticBackup)
 	bench.waitSteps(t, "step.backup_before=running")
 
-	again, err := deployer.DeployImages(ctx, bench.serviceID, images, operator)
+	again, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
 	if err != nil || again.ID != first.ID {
 		t.Fatalf("rejeu : run %q, %v ; il faut le run de la sauvegarde %q", again.ID, err, first.ID)
 	}
@@ -189,7 +189,7 @@ func TestR_D8_5_AReplayDuringTheBackupBeforeReturnsTheSameRun(t *testing.T) {
 	other := map[string]deploy.Image{unit.ID: {Version: "99.2"}}
 	// Le premier maillon se heurte au dépôt tenu par la sauvegarde en cours
 	// avant que le verrou du service ne parle : un 409 dans les deux cas.
-	if _, err := deployer.DeployImages(ctx, bench.serviceID, other, operator); !refusal.IsConflict(err) {
+	if _, err := deployer.DeployImages(ctx, bench.serviceID, other, "", operator); !refusal.IsConflict(err) {
 		t.Fatalf("d'autres images pendant la chaîne : %v, il faut un 409", err)
 	}
 
@@ -203,7 +203,7 @@ func TestR_D8_5_AReplayDuringTheBackupBeforeReturnsTheSameRun(t *testing.T) {
 	// La version pending est écrite avec l'ordre : le rejeu rend son run, celui
 	// de l'ordre, dès que la chaîne a oublié la sauvegarde.
 	waittest.Until(t, "the replay returns the run of the order", func() bool {
-		again, err := deployer.DeployImages(ctx, bench.serviceID, images, operator)
+		again, err := deployer.DeployImages(ctx, bench.serviceID, images, "", operator)
 		if err != nil {
 			t.Fatalf("rejeu après l'envoi de l'ordre : %v", err)
 		}

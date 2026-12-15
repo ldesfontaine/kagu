@@ -45,8 +45,9 @@ function shellQuoted(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-// Le corps se fabrique par jq : un tag Git peut contenir un guillemet.
-const jqBody = `jq -n --arg u "$UNIT" --arg v "$TAG" --arg d "$DIGEST" '{units: {($u): {version: $v, digest: $d}}}'`;
+// Le corps se fabrique par jq : un tag Git peut contenir un guillemet. LABEL
+// est le nom de la version (R-D8-10) : le tag Git, par exemple.
+const jqBody = `jq -n --arg u "$UNIT" --arg v "$TAG" --arg d "$DIGEST" --arg l "$LABEL" '{units: {($u): {version: $v, digest: $d}}, label: $l}'`;
 
 interface Target {
   address: string;
@@ -58,7 +59,7 @@ function deployPath({ address, serviceID }: Target): string {
   return `${address}/api/directory/services/${serviceID}/actions/deploy`;
 }
 
-// La ligne à coller dans le job de la CI : TAG et DIGEST viennent de la CI,
+// La ligne à coller dans le job de la CI : TAG, LABEL et DIGEST viennent de la CI,
 // KAGU_TOKEN de son secret.
 export function deployLine(target: Target): string {
   return [
@@ -107,6 +108,7 @@ const actionsEnv = [
   "        env:",
   "          KAGU_TOKEN: ${{ secrets.KAGU_TOKEN }}",
   `          TAG: ${refName}`,
+  `          LABEL: ${refName}`,
   "          DIGEST: ${{ needs.build.outputs.digest }}",
 ];
 
@@ -133,7 +135,7 @@ export function ciExample(example: CIExample): string {
         "  image: docker.io/library/alpine:3.20",
         "  rules: [{ if: $CI_COMMIT_TAG }]",
         "  needs: [build]",
-        "  variables: { TAG: $CI_COMMIT_TAG }",
+        "  variables: { TAG: $CI_COMMIT_TAG, LABEL: $CI_COMMIT_TAG }",
         "  script:",
         "    - apk add --no-cache curl jq",
         `    - sh ${deployScriptName}`,
