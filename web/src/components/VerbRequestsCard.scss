@@ -45,34 +45,6 @@
   min-width: 0;
 }
 
-.verb-request-file-lines {
-  margin: 0;
-  padding: var(--space-2);
-  overflow-x: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-family: var(--mono);
-  font-size: var(--fs-secondary);
-}
-
-.verb-request-line-added {
-  display: block;
-  background: var(--ok-wash);
-  color: var(--ok-ink);
-}
-
-.verb-request-line-removed {
-  display: block;
-  background: var(--danger-wash);
-  color: var(--danger-ink);
-}
-
-.verb-request-line-same {
-  display: block;
-  color: var(--ink-2);
-}
-
 // Une demande qui efface se lit d'un coup d'œil : filet et titre en danger.
 .verb-request-erases {
   border-left: 3px solid var(--danger);

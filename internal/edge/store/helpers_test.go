@@ -24,7 +24,7 @@ func openEmpty(t *testing.T) *DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := &DB{sql: handle}
+	db := &DB{sql: handle, stateDir: root}
 	t.Cleanup(func() { db.Close() })
 	db.SetSealer(seal.Generate())
 	if _, err := db.sql.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {

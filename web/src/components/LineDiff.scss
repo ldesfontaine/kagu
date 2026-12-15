@@ -1,0 +1,27 @@
+.line-diff {
+  margin: 0;
+  padding: var(--space-2);
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+}
+
+.line-diff-added {
+  display: block;
+  background: var(--ok-wash);
+  color: var(--ok-ink);
+}
+
+.line-diff-removed {
+  display: block;
+  background: var(--danger-wash);
+  color: var(--danger-ink);
+}
+
+.line-diff-same {
+  display: block;
+  color: var(--ink-2);
+}

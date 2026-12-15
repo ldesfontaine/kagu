@@ -5,13 +5,13 @@ import { confirmVerbRequest, rejectVerbRequest, useVerbRequests, type Declaratio
 import { useAction } from "../hooks/useAction";
 import { useNow } from "../hooks/useNow";
 import { useT } from "../i18n/context";
-import { diffLines } from "../lib/lineDiff";
 import { declarationLine, declarationWording, deleteEnvironment, deleteProject, installCatalog, requestedBy, requestExpiry, requestPhrase, showsDeclaration } from "../lib/verbRequests";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader, KeyValue, Note } from "./Card";
 import { ConfirmGesture } from "./ConfirmGesture";
 import { DeletePlanDialog } from "./DeletePlanDialog";
 import { Failure } from "./Failure";
+import { LineDiff } from "./LineDiff";
 import { AddsList } from "./AddsList";
 import "./VerbRequestsCard.scss";
 
@@ -162,7 +162,7 @@ function RequestDetails({ request }: { request: VerbRequest }) {
       {request.fields.map((field) => (
         <KeyValue key={field.name} label={field.label} value={field.value} mono />
       ))}
-      {unknownBody && <KeyValue label={t("verb_request.detail_body")} value={<pre className="verb-request-file-lines">{JSON.stringify(request.body)}</pre>} />}
+      {unknownBody && <KeyValue label={t("verb_request.detail_body")} value={<pre className="line-diff">{JSON.stringify(request.body)}</pre>} />}
       <KeyValue label={t("verb_request.detail_token")} value={request.token_name} />
       {request.on_behalf_of !== "" && <KeyValue label={t("verb_request.detail_for")} value={request.on_behalf_of} />}
       <KeyValue label={t("verb_request.detail_expiry")} value={requestExpiry(t, request, now)} />
@@ -225,15 +225,7 @@ function DeclarationFileDiff({ file }: { file: DeclarationFile }) {
       <b>{t("verb_request.file_head", file.unit, file.name, t(`verb_request.file_${file.change}`))}</b>
       {file.path !== "" && <span className="secondary">{t("verb_request.file_path", file.path)}</span>}
       {file.refs.length > 0 && <span>{t("verb_request.files_cites_secret", file.refs.join(", "))}</span>}
-      <pre className="verb-request-file-lines">
-        {diffLines(file.before, file.after).map((line, index) => (
-          <span key={index} className={`verb-request-line-${line.kind}`}>
-            {`${linePrefix[line.kind]} ${line.text}`}
-          </span>
-        ))}
-      </pre>
+      <LineDiff before={file.before} after={file.after} />
     </div>
   );
 }
-
-const linePrefix = { same: " ", added: "+", removed: "-" } as const;

@@ -74,6 +74,9 @@ const (
 	// défaut, réglables dans config.toml (api_read_per_second, api_read_burst).
 	DefaultAPIReadPerSecond = 10
 	DefaultAPIReadBurst     = 20
+	// Les attentes ?wait= qu'un jeton tient à la fois (R-D8-11) : une de plus
+	// reçoit l'état du moment, sans attendre. Réglable (run_waits_per_token).
+	DefaultRunWaitsPerToken = 4
 	// Les refus de verbe qu'on journalise, par jeton : cinq d'un coup, puis
 	// un par minute. Le premier refus est le signal ; mille identiques
 	// noieraient l'audit. Les refus au-delà sont quand même renvoyés, seule
