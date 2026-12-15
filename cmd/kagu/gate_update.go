@@ -55,15 +55,17 @@ func runAgentGate(args []string, command policyCommand, host copyHost) error {
 		return err
 	}
 	fmt.Fprintln(command.out, text.Format("agent.gate_update_done", prepared.target, prepared.signed.Version))
+	// La copie est posée : elle se journalise avant le retrait de la porte
+	// provisoire, dont l'échec ne doit pas l'effacer du journal.
+	if err := host.audit(fmt.Sprintf("gate update: %s version=%s sha256=%s", prepared.target, prepared.signed.Version, prepared.digest())); err != nil {
+		fmt.Fprintln(command.out, text.Format("agent.trust_audit_failed", err.Error()))
+	}
 	removed, err := agent.RemoveLegacyVzdumpGate(command.system)
 	if err != nil {
 		return err
 	}
 	if len(removed) > 0 {
 		fmt.Fprintln(command.out, text.Get("agent.gate_update_legacy_removed"))
-	}
-	if err := host.audit(fmt.Sprintf("gate update: %s version=%s sha256=%s", prepared.target, prepared.signed.Version, prepared.digest())); err != nil {
-		fmt.Fprintln(command.out, text.Format("agent.trust_audit_failed", err.Error()))
 	}
 	return nil
 }

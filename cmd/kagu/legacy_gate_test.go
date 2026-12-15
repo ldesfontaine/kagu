@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"slices"
@@ -109,5 +110,33 @@ func TestR_A5_9_NoLegacyVzdumpGateMeansNothingToRemove(t *testing.T) {
 	}
 	if len(system.laid) != 0 {
 		t.Fatalf("laid %q", system.laid)
+	}
+}
+
+// failingDisableSystem refuse l'arrêt de la socket de la porte provisoire.
+type failingDisableSystem struct{ *legacyGateSystem }
+
+func (s failingDisableSystem) Run(name string, args ...string) error {
+	if name == "systemctl" && len(args) > 0 && args[0] == "disable" {
+		return errors.New("systemctl disable refused")
+	}
+	return s.legacyGateSystem.Run(name, args...)
+}
+
+// R-A5-10 : la copie posée est journalisée même quand le retrait de la porte
+// provisoire échoue ensuite.
+func TestR_A5_10_GateUpdateIsAuditedWhenTheLegacyGateRemovalFails(t *testing.T) {
+	b := newGateBench(t)
+	b.placeCopy("the gate in place")
+	b.inPlace, b.hasInPlace = mustVersion(t, "v0.0.1"), true
+	folder := b.publish("v0.0.2", b.private)
+	command := policyCommand{out: io.Discard, openTerminal: noTerminalOpener, euid: 0, system: failingDisableSystem{newLegacyGateSystem()}}
+	err := runAgentGate([]string{gateUpdateVerb, "--from", folder, "--yes"}, command, b.host)
+	if err == nil || !strings.Contains(err.Error(), "disable refused") {
+		t.Fatalf("the removal error is lost: %v", err)
+	}
+	b.copyIs(signedBinary("v0.0.2"))
+	if len(b.audited) != 1 || !strings.HasPrefix(b.audited[0], "gate update: ") {
+		t.Fatalf("journal: %q", b.audited)
 	}
 }
