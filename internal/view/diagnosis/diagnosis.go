@@ -13,6 +13,8 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/resource"
 	"github.com/ldesfontaine/kagu/internal/fact/sshkeys"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
+	"github.com/ldesfontaine/kagu/internal/kit/lang"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 )
 
 // Schema est la version du document ; une clé qui change de sens la change.
@@ -64,7 +66,8 @@ type (
 	}
 )
 
-// Sources : ce que Machine lit ; Now juge l'âge de chaque relevé.
+// Sources : ce que Machine lit ; Now juge l'âge de chaque relevé ; Catalog
+// donne la phrase (why) de chaque texte de tiers marqué.
 type Sources struct {
 	Machines  MachinesSource
 	Resources ResourcesSource
@@ -76,6 +79,7 @@ type Sources struct {
 	Exposure  ExposureSource
 	SSHKeys   SSHKeysSource
 	Now       time.Time
+	Catalog   lang.Catalog
 }
 
 // Document est le dossier d'une machine. Les clés sont stables.
@@ -105,7 +109,7 @@ func Machine(ctx context.Context, sources Sources, machineID string) (Document, 
 	}
 	document := Document{
 		Schema:    Schema,
-		Subject:   subjectOf(found),
+		Subject:   subjectOf(found, sources.Catalog),
 		Online:    onlineOf(found, sources.Now),
 		Rights:    rightsOf(found.Agent, sources.Now),
 		Truncated: []string{},
@@ -125,13 +129,27 @@ func Machine(ctx context.Context, sources Sources, machineID string) (Document, 
 	if document.Gaps, err = gapsOf(ctx, sources, found.ID); err != nil {
 		return Document{}, err
 	}
-	if document.Orders, document.Gesture, err = ordersOf(ctx, sources.Orders, action.Query{MachineID: found.ID}); err != nil {
+	if document.Orders, document.Gesture, err = ordersOf(ctx, sources.Orders, action.Query{MachineID: found.ID}, sources.Catalog); err != nil {
 		return Document{}, err
 	}
 	if document.Orders.More {
 		document.Truncated = append(document.Truncated, SectionOrders)
 	}
 	return document, nil
+}
+
+// marked : un texte de tiers du dossier, sous sa source et sa borne (R-G1-4).
+func marked(source untrusted.Source, text string, catalog lang.Catalog) untrusted.Text {
+	return untrusted.Mark(source, text, source.Limit(), catalog)
+}
+
+// markedIfAny : comme marked, nil quand le texte manque (la clé s'omet).
+func markedIfAny(source untrusted.Source, text string, catalog lang.Catalog) *untrusted.Text {
+	if text == "" {
+		return nil
+	}
+	shown := marked(source, text, catalog)
+	return &shown
 }
 
 // ageSeconds : l'âge d'un instant, nil quand l'instant manque.

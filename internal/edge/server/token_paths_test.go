@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
+	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
 	"github.com/ldesfontaine/kagu/internal/view/diagnosis"
 )
 
@@ -115,12 +116,17 @@ func jsonFieldNamed(kind reflect.Type, name string) (reflect.StructField, bool) 
 	return reflect.StructField{}, false
 }
 
-// isText dit si le type est un texte, ou une liste de textes.
+// isText dit si le type est un texte, ou une liste de textes. Un texte que le
+// document marque lui-même (le dossier de diagnostic, R-G1-4) en est un : le
+// chemin le nomme, et l'encodeur n'a plus rien à y marquer.
 func isText(kind reflect.Type) bool {
 	if kind.Kind() == reflect.Slice {
 		kind = kind.Elem()
 	}
-	return kind.Kind() == reflect.String
+	for kind.Kind() == reflect.Pointer {
+		kind = kind.Elem()
+	}
+	return kind.Kind() == reflect.String || kind == reflect.TypeFor[untrusted.Text]()
 }
 
 // R-A4-15 : chaque chemin de champ de tiers d'une lecture ouverte aux jetons
