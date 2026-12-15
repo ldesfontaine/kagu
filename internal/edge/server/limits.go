@@ -231,6 +231,13 @@ const (
 	browseWriteBound  = restic.BrowseWait + browseWriteMargin
 )
 
+// runWaitMax : jusqu'où ?wait= retient la lecture d'un run ; au-delà, il est
+// ramené là. runWaitWriteBound laisse partir la réponse après cette attente.
+const (
+	runWaitMax        = 60 * time.Second
+	runWaitWriteBound = runWaitMax + 15*time.Second
+)
+
 // boundTo remplace, pour une route, les durées générales de lecture et
 // d'écriture par la sienne : la lecture aussi, car son échéance échue
 // annulerait la requête qui attend la cible.

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/refusal"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 )
 
@@ -29,12 +31,45 @@ type Link struct {
 }
 
 // LinkStep est l'étape d'un maillon dans gesture_steps : son état, et le run
-// de son ordre ; RunID vide tant que l'ordre n'est pas connu parti.
+// de son ordre ; RunID vide tant que l'ordre n'est pas connu parti. Refusal
+// est la clé du refus qui a empêché l'envoi, Names ce qu'il nomme (les
+// variables qui manquent) : vides hors d'un envoi refusé.
 type LinkStep struct {
-	Key   step.Key
-	State step.State
-	RunID string
-	At    time.Time
+	Key     step.Key
+	State   step.State
+	RunID   string
+	Refusal string
+	Names   []string
+	At      time.Time
+}
+
+// Detail est ce que gesture_steps garde du refus : « clé nom,nom ». Les noms
+// qui ne tiennent pas dans la borne du détail sont laissés, jamais coupés.
+func (l LinkStep) Detail() string {
+	if l.Refusal == "" {
+		return ""
+	}
+	detail := l.Refusal
+	for index, name := range l.Names {
+		separator := " "
+		if index > 0 {
+			separator = ","
+		}
+		if len([]rune(detail+separator+name)) > step.MaxDetailRunes {
+			break
+		}
+		detail += separator + name
+	}
+	return detail
+}
+
+// ReadDetail est l'inverse de Detail : la clé du refus et les noms gardés.
+func ReadDetail(detail string) (refusalKey string, names []string) {
+	refusalKey, list, found := strings.Cut(detail, " ")
+	if found {
+		names = strings.Split(list, ",")
+	}
+	return refusalKey, names
 }
 
 // Chain envoie les maillons un par un : l'étape de chacun s'écrit avant
@@ -83,7 +118,10 @@ func (s *Service) followLink(ctx context.Context, subject string, link Link, wri
 		}
 		run, err := link.Send(ctx)
 		if err != nil {
-			return errors.Join(err, s.setLinkStep(kept, subject, link.Key, step.StateFailed, ""))
+			refused := LinkStep{Key: link.Key, State: step.StateFailed}
+			refused.Refusal, _ = refusal.KeyOf(err)
+			refused.Names = refusal.NamesOf(err)
+			return errors.Join(err, s.writeLinkStep(kept, subject, refused))
 		}
 		// Écrit avant d'attendre : un arrêt pendant l'attente relit ce run au
 		// redémarrage, il ne le renvoie pas.
@@ -104,7 +142,12 @@ func (s *Service) followLink(ctx context.Context, subject string, link Link, wri
 
 // setLinkStep écrit l'étape d'un maillon avec le run de son ordre.
 func (s *Service) setLinkStep(ctx context.Context, subject string, key step.Key, state step.State, runID string) error {
-	link := LinkStep{Key: key, State: state, RunID: runID, At: s.now()}
+	return s.writeLinkStep(ctx, subject, LinkStep{Key: key, State: state, RunID: runID})
+}
+
+// writeLinkStep écrit l'étape donnée, à l'instant du jour.
+func (s *Service) writeLinkStep(ctx context.Context, subject string, link LinkStep) error {
+	link.At = s.now()
 	if err := s.store.SetChainStep(ctx, subject, link); err != nil {
 		return fmt.Errorf("write chain step: %w", err)
 	}

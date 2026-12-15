@@ -170,6 +170,8 @@ func (s *Server) routes() []route {
 		{"POST", "/api/directory/projects/{id}/environments", s.createEnvironment},
 		{"DELETE", "/api/environments/{id}", s.deleteEnvironment},
 		{"GET", "/api/environments/{id}/delete-plan", s.getEnvironmentDeletePlan},
+		{"GET", "/api/environments/{id}/copy-plan", s.getEnvironmentCopyPlan},
+		{"POST", "/api/environments/{id}/actions/copy", s.copyEnvironment},
 		{"GET", "/api/directory/projects/{id}/delete-plan", s.getProjectDeletePlan},
 		{"GET", "/api/directory/placement-choices", s.listPlacementChoices},
 		{"GET", "/api/directory/proposed-port", s.getProposedPort},
@@ -267,6 +269,7 @@ func (s *Server) routes() []route {
 		{"GET", "/api/audit", s.listAudit},
 		{"GET", "/api/audit/forwarding", s.auditForwarding},
 		{"GET", "/api/actions", s.listActions},
+		{"GET", "/api/actions/{id}", s.getActionRun},
 		{"GET", "/api/agents/server-key", s.getServerKey},
 		{"GET", "/api/backups", s.getBackups},
 		{"GET", "/api/backups/overview", s.getBackupOverview},
@@ -336,8 +339,10 @@ var transferRoutes = []string{
 }
 
 // Les routes qui ont leur propre durée d'écriture : browse, qui attend la
-// cible plus longtemps que la durée générale.
+// cible plus longtemps que la durée générale, et la lecture d'un run, qui
+// attend sa fin (?wait=).
 var ownBoundRoutes = map[string]time.Duration{
+	"GET /api/actions/{id}": runWaitWriteBound,
 	"POST /api/machines/{id}/restic-backups/{backup}/actions/browse": browseWriteBound,
 }
 

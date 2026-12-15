@@ -248,8 +248,8 @@ func (db *DB) InsertAddress(ctx context.Context, address directory.Address) erro
 	})
 }
 
-// writeAddress est l'écriture de InsertAddress, dans la transaction de
-// l'appelant.
+// writeAddress est l'écriture d'InsertAddress, dans la transaction de
+// l'appelant : la copie d'un environnement y écrit les adresses de ses services.
 func writeAddress(ctx context.Context, tx *sql.Tx, address directory.Address) error {
 	path := address.Path
 	if path == "" {
