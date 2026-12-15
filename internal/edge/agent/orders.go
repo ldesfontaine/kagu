@@ -66,6 +66,10 @@ type orderRunner struct {
 	// indisponibles ; un ordre est refusé, avant d'écrire, sur la même raison.
 	checks hostChecks
 
+	// Le protocole que le serveur a annoncé en ouvrant le flux en cours :
+	// c'est lui, jamais le corps d'un ordre, qui dit « serveur plus ancien ».
+	serverProtocol atomic.Value
+
 	mu       sync.Mutex
 	identity Identity
 
@@ -179,6 +183,18 @@ func (r *orderRunner) judge(signed agentwire.SignedOrder) (judgedOrder, string) 
 		return order, agentwire.ReasonStateUnwritable
 	}
 	return order, ""
+}
+
+// olderServerProtocol dit si un refus de signature vient d'un serveur plus
+// ancien, et de quel protocole : son enveloppe n'est pas celle que cet agent
+// vérifie. La version vient de l'en-tête du flux, jamais du corps, que rien
+// n'a encore vérifié.
+func (r *orderRunner) olderServerProtocol(reason string) (int, bool) {
+	if reason != agentwire.ReasonBadSignature {
+		return 0, false
+	}
+	announced, _ := r.serverProtocol.Load().(string)
+	return agentwire.ServerProtocolBehind(announced)
 }
 
 // policy rend ce que l'agent applique : la politique relue (la machine
@@ -594,16 +610,26 @@ func (r *orderRunner) finishProduce(order judgedOrder, output []agentwire.Output
 // serveur s'il y a un run à qui répondre.
 func (r *orderRunner) refuse(signed agentwire.SignedOrder, order judgedOrder, reason string) {
 	runID := order.RunID
+	// Le journal garde le verdict du juge ; le serveur reçoit la cause.
+	reported := reason
+	serverProtocol, older := r.olderServerProtocol(reason)
+	if older {
+		reported = agentwire.ReasonServerOlder
+	}
 	if runID != "" {
 		r.journal.received(order, reason)
 	} else {
 		runID = runIDOf(signed.Body)
-		r.logger.Warn("order refused", "run_id", runID, "reason", reason, "body_sha256", factsOf(signed.Body, nil).bodySHA256)
+		line := []any{"run_id", runID, "reason", reason, "body_sha256", factsOf(signed.Body, nil).bodySHA256}
+		if older {
+			line = append(line, "reported", reported, "server_protocol", serverProtocol, "agent_protocol", agentwire.ProtocolVersion)
+		}
+		r.logger.Warn("order refused", line...)
 	}
 	if runID == "" {
 		return
 	}
-	r.results.push(agentwire.ActionResult{RunID: runID, State: agentwire.ActionRefused, Reason: reason})
+	r.results.push(agentwire.ActionResult{RunID: runID, State: agentwire.ActionRefused, Reason: reported})
 }
 
 // runIDOf lit l'identifiant d'un corps qui n'a pas passé le jugement : le

@@ -14,6 +14,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/untrusted"
+	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -254,4 +255,72 @@ func TestR_A4_15_ATokenFollowsARunWithItsAgentTextMarked(t *testing.T) {
 	if session.Code != http.StatusOK || strings.Count(session.Body.String(), hostile) != 2 {
 		t.Errorf("session: %d %s, want the output line and the detail", session.Code, session.Body.String())
 	}
+}
+
+// holdWaits ouvre n ?wait=60 du jeton sur un run qui ne finit pas ; les codes
+// de leurs réponses arrivent sur le canal rendu. runWaitsFull dit quand ils
+// tiennent toutes les places.
+func (b reachBench) holdWaits(bearer string, n int) <-chan int {
+	codes := make(chan int, n)
+	for range n {
+		go func() {
+			codes <- b.callPath(http.MethodGet, "/api/actions/"+runOfA+"?wait=60", "", bearer).Code
+		}()
+	}
+	return codes
+}
+
+// runWaitsFull : le jeton ne peut plus prendre de place. Le test rend la
+// place qu'il vient de prendre.
+func (b reachBench) runWaitsFull(token apitoken.Token) bool {
+	if b.runWaitSlots.Take(token.ID) {
+		b.runWaitSlots.Release(token.ID)
+		return false
+	}
+	return true
+}
+
+// finishRunA termine le run : les attentes répondent.
+func (b reachBench) finishRunA(t *testing.T) {
+	t.Helper()
+	report := agentwire.ActionReport{Results: []agentwire.ActionResult{{RunID: runOfA, State: agentwire.ActionSucceeded}}}
+	if err := b.actions.Record(context.Background(), reachA, report); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R-D8-11 : un jeton tient quatre attentes ; la cinquième reçoit l'état du
+// moment tout de suite, en 200 et sans waited (un 429 ferait échouer un
+// curl -f). Un autre jeton a ses propres places ; une attente finie rend la
+// sienne.
+func TestR_D8_11_AFifthWaitAnswersAtOnceWithoutWaiting(t *testing.T) {
+	bench := newReachBench(t)
+	bench.seedRun(t, runOfA, reachA, "", "")
+	bearer, token := bench.issueReachToken(t, "suivi", []string{"agent.ping"}, apitoken.Reach{})
+	otherBearer, other := bench.issueReachToken(t, "autre", []string{"agent.ping"}, apitoken.Reach{})
+	held := bench.holdWaits(bearer, DefaultRunWaitsPerToken)
+	waittest.Until(t, "four waits are held", func() bool { return bench.runWaitsFull(token) })
+
+	started := time.Now()
+	state, code := bench.readRun(t, runOfA, bearer, "?wait=60")
+	if code != http.StatusOK || state.Waited || state.Run.State != string(action.StateSent) || time.Since(started) > time.Second {
+		t.Errorf("fifth wait: %d waited=%v state=%s after %s", code, state.Waited, state.Run.State, time.Since(started))
+	}
+
+	otherHeld := bench.holdWaits(otherBearer, 1)
+	waittest.Until(t, "another token holds a wait", func() bool { return bench.runWaitSlots.Sources() == 2 })
+	if bench.runWaitsFull(other) {
+		t.Error("another token lost places to the first one")
+	}
+
+	bench.finishRunA(t)
+	for range DefaultRunWaitsPerToken {
+		if code := <-held; code != http.StatusOK {
+			t.Errorf("held wait answered %d", code)
+		}
+	}
+	if code := <-otherHeld; code != http.StatusOK {
+		t.Errorf("held wait of the other token answered %d", code)
+	}
+	waittest.Until(t, "the places are given back", func() bool { return bench.runWaitSlots.Sources() == 0 })
 }

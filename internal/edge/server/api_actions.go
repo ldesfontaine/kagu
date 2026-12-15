@@ -389,7 +389,12 @@ func (s *Server) getActionRun(w http.ResponseWriter, r *http.Request) {
 	}
 	waited := wait > 0 && !run.State.IsFinished()
 	if waited {
-		run = s.waitForRun(r.Context(), run, wait)
+		if release, held := s.takeRunWait(r.Context()); held {
+			defer release()
+			run = s.waitForRun(r.Context(), run, wait)
+		} else {
+			waited = false
+		}
 	}
 	release, err := s.releaseOfRun(r.Context(), run)
 	if s.failed(w, r, err, nil) {
@@ -411,6 +416,22 @@ func runWaitOf(values url.Values) (time.Duration, bool) {
 	}
 	// Borné en secondes d'abord : un grand nombre ferait déborder la durée.
 	return time.Duration(min(seconds, int(runWaitMax/time.Second))) * time.Second, true
+}
+
+// takeRunWait réserve une attente au jeton de la requête ; la fonction rendue
+// la libère. Une session de l'opérateur n'est pas comptée ici : le plafond de
+// connexions la borne. Faux quand le jeton tient déjà toutes ses attentes : la
+// lecture répond alors l'état du moment, en 200 (un 429 ferait échouer un
+// `curl -f` alors que rien n'a raté).
+func (s *Server) takeRunWait(ctx context.Context) (release func(), held bool) {
+	token, isToken := apiTokenFrom(ctx)
+	if !isToken {
+		return func() {}, true
+	}
+	if !s.runWaitSlots.Take(token.ID) {
+		return nil, false
+	}
+	return func() { s.runWaitSlots.Release(token.ID) }, true
 }
 
 // waitForRun attend la fin du run au plus wait ; au délai, ou si l'attente

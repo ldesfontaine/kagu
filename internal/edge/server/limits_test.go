@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
+	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/kit/ratelimit"
 	"github.com/ldesfontaine/kagu/internal/kit/wait/waittest"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
@@ -72,7 +73,8 @@ var okHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}
 // réponse hors flux qui dépasse la durée est coupée, un flux plus long ne
 // l'est pas. Les durées sont celles du test (150 ms, 700 ms) : la règle ne
 // dépend pas de la valeur, et 30 s puis 10 min ne tiendraient pas dans un test.
-// La part « cinquième ?wait= » attend D8 (T11-08).
+// Les attentes ?wait= : 4 par jeton (R-D8-11), plus de plafond global :
+// celui des connexions en tout les borne (Q-T11-09-1).
 func TestR_A2_18(t *testing.T) {
 	t.Run("the 65th connection of a source is refused, the 64 first held", func(t *testing.T) {
 		address := listenLimitedForTest(t, ConnectionLimits{Total: 1024, PerSource: 64}, okHandler)
@@ -87,6 +89,21 @@ func TestR_A2_18(t *testing.T) {
 			if isRefusedWithin(t, conn, 5*time.Millisecond) {
 				t.Fatalf("held connection %d was closed", i)
 			}
+		}
+	})
+
+	t.Run("a token holds four long waits, the fifth answers at once", func(t *testing.T) {
+		bench := newReachBench(t)
+		bench.seedRun(t, runOfA, reachA, "", "")
+		bearer, token := bench.issueReachToken(t, "suivi", []string{"agent.ping"}, apitoken.Reach{})
+		held := bench.holdWaits(bearer, 4)
+		waittest.Until(t, "four waits are held", func() bool { return bench.runWaitsFull(token) })
+		if state, code := bench.readRun(t, runOfA, bearer, "?wait=60"); code != http.StatusOK || state.Waited {
+			t.Fatalf("fifth wait: %d waited=%v", code, state.Waited)
+		}
+		bench.finishRunA(t)
+		for range 4 {
+			<-held
 		}
 	})
 

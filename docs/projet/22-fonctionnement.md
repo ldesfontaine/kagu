@@ -398,6 +398,16 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    (« Comment un ordre part et revient »). Un agent d'une autre version reçoit
    `426 protocol_unsupported`, sur chaque chemin `/agent/…`,
    `/agent/challenge` du protocole 1 compris.
+   **Le serveur pose son protocole (`Kagu-Agent-Protocol`) sur chaque réponse
+   `/agent/…`**, refus compris. Un agent qui lit un protocole plus ancien que
+   le sien le dit : « le serveur est plus ancien que l'agent (protocole N,
+   l'agent attend M) : mettez le serveur à jour », à l'écran de l'opérateur et
+   dans son journal. Un ordre dont la signature ne se vérifie pas, reçu sur un
+   flux ouvert par un tel serveur, est refusé `server_older` et non
+   `bad_signature`. **La version se lit dans l'en-tête, jamais dans un corps
+   non vérifié.** Un serveur d'avant cette annonce ne pose pas l'en-tête :
+   l'agent garde alors le texte général. Le cas inverse (agent plus ancien)
+   garde `action.agent_outdated`.
    À l'ouverture du flux, un agent du protocole 3 **annonce les genres
    d'ordres qu'il sait exécuter**, en un seul en-tête :
    `Kagu-Agent-Order-Kinds: agent.ping@1,agent.update@1,…`, chaque genre
@@ -429,7 +439,7 @@ qu'à l'écran qui le montre une fois, puis chez le client qui le garde
    | `401 bad_proof` | la signature n'est pas celle de la clé de l'agent | s'arrête (code 2) et le dit |
    | `401 revoked` | la signature est la bonne, mais l'opérateur a révoqué l'agent | s'arrête (code 2) et dit de ré-enrôler |
    | `404 machine_not_found` | machine retirée, ou sans agent | s'arrête (code 2) et le dit |
-   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) et dit d'installer le même binaire que sur la machine Kagu |
+   | `426 protocol_unsupported` | l'agent et le serveur ne parlent pas la même version du protocole | s'arrête (code 2) ; dit d'installer le même binaire que sur la machine Kagu, ou de mettre le serveur à jour si l'en-tête de protocole de la réponse est plus ancien |
 
    Ré-enrôler garde l'identifiant de la machine et son historique : un
    **nouvel agent** est inscrit, l'ancien révoqué dans la même transaction.
@@ -2738,7 +2748,8 @@ lues dans `gesture_steps` dans l'ordre), `release` (la version du service que
 ce run a produite : rang, nom, état, raison, `reverts_number` ; null sans
 version) et `waited`. `wait` retient la réponse jusqu'à la fin du run, **60 s
 au plus** (une valeur plus grande est ramenée à 60 ; `400 bad_query` sur une
-valeur illisible ou négative) ; au délai, l'état du moment, `waited: true`. La
+valeur illisible ou négative) ; au délai, l'état du moment, `waited: true` ; au-delà de 4 attentes à la fois
+pour un jeton, l'état du moment tout de suite, `waited: false`. La
 route a sa propre durée d'écriture (75 s, `ownBoundRoutes`), la durée générale
 de 30 s la couperait. **Hors portée : `404`**, comme un run inconnu : un jeton
 limité à des machines ne suit que les runs de ses machines, un jeton limité à
@@ -8032,8 +8043,14 @@ Le serveur HTTP borne ce qu'un client garde ouvert (R-A2-18).
   `X-Forwarded-For` venu d'un pair absent de `trusted_proxies` une fois par
   minute et par pair (`WARN X-Forwarded-For ignored`) : l'en-tête est ignoré
   et tous les clients de ce mandataire se partagent une source.
-- **Pas encore posé** : le plafond de 4 attentes longues `?wait=` par jeton
-  vient avec D8 (`GET /api/actions/{id}`).
+- **Les attentes `?wait=`** d'un jeton (`GET /api/actions/{id}`) : 4 à la
+  fois (`run_waits_per_token`, `DefaultRunWaitsPerToken`). La cinquième reçoit
+  tout de suite l'état du moment, `200`, `waited: false` : pas de `429`, un
+  `curl -f` ne doit pas échouer alors que rien n'a raté. La place est rendue à
+  la fin de l'attente, ou sur une erreur. Il n'y a pas de plafond d'attentes
+  pour tous les jetons ensemble : le plafond de connexions en tout
+  (`max_connections`) les borne. *Coût :* un agent qui suit cinq runs à la fois
+  par `?wait=` doit relire le cinquième en boucle.
 
 ## Comment un agent IA lit Kagu
 

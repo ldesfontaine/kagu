@@ -3,10 +3,9 @@ package update
 import (
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 	"github.com/ldesfontaine/kagu/internal/kit/shape"
 )
-
-const maxFutureSkew = 5 * time.Minute
 
 // validate refuse en bloc un rapport hors de ce qu'un agent peut avoir
 // constaté : trop de résultats, une image sans nom, une empreinte qui
@@ -19,7 +18,7 @@ func validate(report Report, now time.Time) error {
 		if result.Image == "" || len(result.Image) > MaxImageLength || !isOutcome(result.Outcome) {
 			return ErrReportInvalid
 		}
-		if result.CheckedAt.IsZero() || result.CheckedAt.After(now.Add(maxFutureSkew)) {
+		if result.CheckedAt.IsZero() || result.CheckedAt.After(now.Add(clocksync.AgentClockTolerance)) {
 			return ErrReportInvalid
 		}
 		if !isDigest(result.LocalDigest) || !isDigest(result.RemoteDigest) || !isDigest(result.NewerDigest) {

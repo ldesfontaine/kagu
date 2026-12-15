@@ -118,9 +118,28 @@ const LegacyProtocolVersion = "2"
 // que ce serveur ; un protocole inconnu (vide, illisible) l'est aussi : on ne
 // sait pas, donc on le compte en retard.
 func ProtocolBehind(protocol string) bool {
-	announced, err := strconv.Atoi(protocol)
-	current, _ := strconv.Atoi(ProtocolVersion)
-	return err != nil || announced < current
+	announced, err := protocolNumber(protocol)
+	return err != nil || announced < currentProtocolNumber()
+}
+
+// protocolNumber lit le numéro d'un en-tête de protocole : la seule lecture,
+// pour l'agent et pour le serveur.
+func protocolNumber(protocol string) (int, error) {
+	return strconv.Atoi(protocol)
+}
+
+func currentProtocolNumber() int {
+	current, _ := protocolNumber(ProtocolVersion)
+	return current
+}
+
+// ServerProtocolBehind dit si le serveur qui a répondu parle un protocole plus
+// ancien que cet agent, et lequel. Seul l'en-tête de protocole de sa réponse
+// le dit, jamais un corps non vérifié ; un en-tête absent ou illisible ne dit
+// rien : on n'en tire pas de numéro.
+func ServerProtocolBehind(header string) (announced int, behind bool) {
+	announced, err := protocolNumber(header)
+	return announced, err == nil && announced < currentProtocolNumber()
 }
 
 const (

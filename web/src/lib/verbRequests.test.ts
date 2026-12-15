@@ -67,6 +67,12 @@ test("a line of the diff says both sides, an empty one by its word", () => {
   );
 });
 
+test("a cut value says how many bytes are hidden", () => {
+  expect(declarationLine(t, { field: "units[db].env", before: "", after: "abc", after_cut: 7 })).toBe(
+    "verb_request.declaration_change:units[db].env:verb_request.declaration_empty:abc verb_request.value_cut:7",
+  );
+});
+
 test("an address added to a service says the host and the path, the path defaulting to /", () => {
   const adding: VerbRequest = {
     ...request,

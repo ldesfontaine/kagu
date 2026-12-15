@@ -617,7 +617,10 @@ type Server struct {
 	// clientSlots compte les requêtes ouvertes par client derrière un
 	// mandataire de confiance (limits.go) ; refusals dit ces refus au journal.
 	clientSlots *ratelimit.SourceSlots
-	refusals    *refusalLog
+	// runWaitSlots compte les ?wait= ouverts, par identifiant de jeton (une
+	// clé qui n'est pas une adresse reste telle quelle).
+	runWaitSlots *ratelimit.SourceSlots
+	refusals     *refusalLog
 	// La socket de commande ne sert que les routes du fichier de l'annuaire.
 	controlHandler http.Handler
 	// La socket des agents locaux ne sert que les routes de l'agent.
@@ -752,6 +755,9 @@ type Options struct {
 	// jeton ; 0 vaut DefaultAPIReadPerSecond et DefaultAPIReadBurst.
 	APIReadPerSecond int
 	APIReadBurst     int
+	// RunWaitsPerToken : les ?wait= qu'un jeton tient à la fois ; 0 vaut
+	// DefaultRunWaitsPerToken.
+	RunWaitsPerToken int
 	// Clock remplace l'horloge, pour les tests ; nil = time.Now.
 	Clock func() time.Time
 }
@@ -820,6 +826,7 @@ func New(opts Options) (*Server, error) {
 		verbLimit:      ratelimit.New(apiVerbRate, apiVerbBurst, apiVerbIdle),
 		verbDenyLimit:  ratelimit.New(apiVerbDenyRate, apiVerbDenyBurst, apiVerbIdle),
 		readLimit:      ratelimit.New(float64(cmp.Or(opts.APIReadPerSecond, DefaultAPIReadPerSecond)), cmp.Or(opts.APIReadBurst, DefaultAPIReadBurst), apiVerbIdle),
+		runWaitSlots:   ratelimit.NewSourceSlots(cmp.Or(opts.RunWaitsPerToken, DefaultRunWaitsPerToken)),
 		eventTabs:      ratelimit.NewSlots(maxEventSubscribers),
 		logSlots:       ratelimit.NewSlots(maxLogStreams),
 		tokenLogSlots:  ratelimit.NewSlots(maxTokenLogStreams),

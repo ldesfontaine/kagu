@@ -4,6 +4,8 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ldesfontaine/kagu/internal/kit/clocksync"
 )
 
 // validate refuse en bloc un rapport hors de ce qu'un agent peut avoir
@@ -26,7 +28,7 @@ func validateResult(result Result, now time.Time) error {
 	if result.ProbeID == "" || len(result.ProbeID) > 64 {
 		return ErrReportInvalid
 	}
-	if result.CheckedAt.IsZero() || result.CheckedAt.After(now.Add(maxFutureSkew)) || result.CheckedAt.Before(now.Add(-ResultRetention)) {
+	if result.CheckedAt.IsZero() || result.CheckedAt.After(now.Add(clocksync.AgentClockTolerance)) || result.CheckedAt.Before(now.Add(-ResultRetention)) {
 		return ErrReportInvalid
 	}
 	if !slices.Contains(Outcomes(), result.Outcome) {

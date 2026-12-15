@@ -113,6 +113,11 @@ trusted_proxies = ["127.0.0.1/32", "::1/128"]
 # api_read_per_second = 10
 # api_read_burst = 20
 
+# Les attentes ?wait= qu'un jeton tient à la fois sur la lecture d'un run.
+# Une de plus reçoit tout de suite l'état du moment (200, waited: false).
+# Valeur par défaut :
+# run_waits_per_token = 4
+
 # Niveau du journal (JSON sur stderr) : debug, info, warn, error.
 # Vide (défaut) : info. En debug, chaque requête HTTP fait une ligne.
 log_level = "info"
