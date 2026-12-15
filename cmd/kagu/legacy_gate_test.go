@@ -4,6 +4,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
@@ -29,7 +30,9 @@ func (s *legacyGateSystem) ReadUnit(name string) ([]byte, error) {
 }
 
 func (s *legacyGateSystem) RemoveFile(path string) error {
-	delete(s.units, path[len(machine.UnitDir)+1:])
+	if name, found := strings.CutPrefix(path, machine.UnitDir+"/"); found {
+		delete(s.units, name)
+	}
 	return s.quietSystem.RemoveFile(path)
 }
 
@@ -38,6 +41,7 @@ func (s *legacyGateSystem) RemoveFile(path string) error {
 func (s *legacyGateSystem) removedTheLegacyGate() bool {
 	want := []string{
 		"systemctl disable --now " + machine.LegacyVzdumpSocketUnit,
+		"remove " + machine.LegacyVzdumpSocket,
 		"remove " + machine.UnitDir + "/" + machine.LegacyVzdumpSocketUnit,
 		"remove " + machine.UnitDir + "/" + machine.LegacyVzdumpServiceUnit,
 		"systemctl daemon-reload",
