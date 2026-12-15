@@ -30,7 +30,7 @@ const (
 // par un ordre que la machine dit réussi.
 func deployedRoutedService(t *testing.T, server *testServer, session *machine.Session, name, host string) (string, agentwire.OrderBody) {
 	t.Helper()
-	id := routedService(t, server, remoteID, name, host)
+	id := routedService(t, server, session, remoteID, name, host)
 	return id, deployWithVariables(t, server, session, id, nil)
 }
 
@@ -284,7 +284,7 @@ func TestR_D5_21_AProtectionTheRouteDoesNotCarryIsPending(t *testing.T) {
 	server := newTestServer(t)
 	session := connectDeployMachine(t, server, "vps-1", remoteID, "192.0.2.21")
 	ssoService(t, server, session)
-	never := routedService(t, server, remoteID, "draft", "draft.example.org")
+	never := routedService(t, server, session, remoteID, "draft", "draft.example.org")
 	if protectionPendingOf(t, server, never) {
 		t.Fatal("a service that never ran has nothing pending")
 	}

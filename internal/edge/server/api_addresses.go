@@ -201,9 +201,10 @@ type addressCreatedJSON struct {
 }
 
 // addServiceAddress ajoute une adresse à un service (service.address.add) : en
-// base seule, « checked » ; aucune route n'est écrite avant T07-07. Une
-// personne et un jeton passent par le même juge (directory.JudgeAddress) :
-// 409 address.host_reserved, 409 address.host_taken.
+// base seule ; « routed » quand la machine porte le proxy de Kagu déployé,
+// « checked » sinon (R-D5-12, R-D5-13) ; la route ne part qu'avec le
+// déploiement suivant. Une personne et un jeton passent par le même juge
+// (directory.JudgeAddress) : 409 address.host_reserved, 409 address.host_taken.
 func (s *Server) addServiceAddress(w http.ResponseWriter, r *http.Request) {
 	var request addressRequest
 	if !s.readAPI(w, r, &request) {
