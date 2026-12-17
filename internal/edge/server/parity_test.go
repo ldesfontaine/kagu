@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
@@ -76,13 +77,14 @@ func TestRoutes_EveryWriteHasAScreenCallerOrAReason(t *testing.T) {
 	}
 }
 
-// Le registre est figé dans testdata/verbs.golden.json : les verbes, avec le
-// niveau de chacun, s'il est ouvert aux jetons et les champs de son corps, une
-// ligne par route, puis les lectures de niveau 0, avec leur route, si elles
-// sont ouvertes aux jetons, et leur case (R-A4-2). Le front y lit les verbes (dans l'ordre du registre) pour prouver
-// que chaque verbe ouvert aux jetons a son geste d'écran et que chaque champ
-// d'un verbe à confirmer a son libellé, et les lectures pour prouver qu'elles
-// sont des routes du serveur.
+// Le registre est figé dans testdata/verbs.golden.json, indenté (une entrée
+// par ligne : deux branches qui ajoutent un verbe ne se heurtent pas) : les
+// verbes, avec le niveau de chacun, s'il est ouvert aux jetons et les champs de
+// son corps, puis les lectures de niveau 0, avec leur route, si elles sont
+// ouvertes aux jetons, et leur case (R-A4-2). Le front y lit les verbes (dans
+// l'ordre du registre) pour prouver que chaque verbe ouvert aux jetons a son
+// geste d'écran et que chaque champ d'un verbe à confirmer a son libellé, et
+// les lectures pour prouver qu'elles sont des routes du serveur.
 func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 	type entry struct {
 		ID      string   `json:"id"`
@@ -109,9 +111,32 @@ func TestVerbs_RegistryMatchesGoldenFile(t *testing.T) {
 	for _, reading := range verb.Default.Readings() {
 		reads = append(reads, readEntry{reading.ID, reading.Route, 0, reading.Token, reading.Box})
 	}
-	body, err := json.Marshal(map[string]any{"verbs": entries, "reads": reads})
+	body, err := json.MarshalIndent(map[string]any{"verbs": entries, "reads": reads}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	goldentest.Compare(t, "testdata/verbs.golden.json", string(body)+"\n")
+}
+
+// FIX-GOLDEN-SESSION-LIGNE (ARB-271 §3) : les trois références du registre
+// tiennent une entrée par ligne ; sur une seule ligne, deux branches qui
+// ajoutent chacune un verbe se heurtent au rebase.
+func TestR_FIX_GOLDEN_SESSION_LIGNE_RegistryGoldensAreIndented(t *testing.T) {
+	const longestLine = 200
+	for _, name := range []string{"verbs", "session", "api_tokens"} {
+		content, err := os.ReadFile("testdata/" + name + ".golden.json") // #nosec G304 -- référence du test.
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+		if len(lines) < 10 {
+			t.Errorf("%s: %d lignes, une référence indentée attendue", name, len(lines))
+		}
+		for number, line := range lines {
+			if len(line) > longestLine {
+				t.Errorf("%s ligne %d: %d octets, au plus %d", name, number+1, len(line), longestLine)
+				break
+			}
+		}
+	}
 }
