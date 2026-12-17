@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 
+	"github.com/ldesfontaine/kagu/internal/domain/alert"
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 	"github.com/ldesfontaine/kagu/internal/view/attention"
@@ -38,15 +39,26 @@ func (s *Server) attentionInReach(ctx context.Context, reach apitoken.Reach, gro
 
 // lineOpenToToken juge une ligne. Une demande à confirmer attend une personne,
 // et une adresse ne se rattache à aucune portée : ni l'une ni l'autre n'est
-// montrée à un jeton (le doute ferme). Le reste vaut par son objet : dans la
-// portée, et ni le socle ni un service qui tient la porte.
+// montrée à un jeton (le doute ferme). Une alerte vaut par sa machine et son
+// service (alertReached), pas par le genre de son objet : une alerte du compte
+// ou du serveur n'a ni l'un ni l'autre et n'est rendue à aucun jeton. Le reste
+// vaut par son objet : dans la portée, et ni le socle ni un service qui tient
+// la porte.
 func lineOpenToToken(judge *scopeJudge, projects []directory.Project, line attention.Line) (bool, error) {
 	if line.Object.Type == attention.ObjectVerbRequest || line.Object.Type == attention.ObjectAddress {
 		return false, nil
 	}
-	object, err := judge.objectNamed(line.Object.Type, line.Object.ID)
-	if err != nil {
-		return false, err
+	var object reachedObject
+	if line.Kind == attention.KindAlertOpen {
+		object = alertReached(alert.Alert{MachineID: line.MachineID, ServiceID: line.ServiceID})
+	} else {
+		var err error
+		if object, err = judge.objectNamed(line.Object.Type, line.Object.ID); err != nil {
+			return false, err
+		}
+	}
+	if object.isNone() {
+		return false, nil
 	}
 	if directory.EnvironmentOfTheBase(projects, object.environmentID) {
 		return false, nil

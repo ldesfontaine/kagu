@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/ldesfontaine/kagu/internal/domain/directory"
+	"github.com/ldesfontaine/kagu/internal/fact/auth"
 	"github.com/ldesfontaine/kagu/internal/fact/container"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
+	"github.com/ldesfontaine/kagu/internal/fact/probe"
 	"github.com/ldesfontaine/kagu/internal/gesture/verb"
 )
 
@@ -152,9 +154,22 @@ func TestR_GESTE_9_ADefaultTokenReadsTheAttentionListWithoutTheBase(t *testing.T
 	bench.breakServices(t, bench.web, baseService)
 	bearer, _ := bench.connectedAgent(t, "agent")
 	bench.fileVerbRequest(t, remoteID)
+	// Une alerte d'une sonde du socle et celle du compte : la portée les juge
+	// par la machine et le service de l'alerte, jamais par le genre de l'objet.
+	baseProbe, err := bench.probes.Create(context.Background(), probe.Definition{
+		Name: "base caddy", Kind: probe.KindTCP, Target: "127.0.0.1:2019", MachineID: machine.LocalID, ServiceID: baseService,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bench.alerts.ProbeCredentialsRemoved(context.Background(), baseProbe)
+	bench.alerts.TOTPLocked(context.Background(), auth.TOTPLock{Username: "operator", Source: "203.0.113.5", Until: testNow.Add(time.Hour)})
 	lines := bench.attentionLines(t)
 	if !hasLineOf(lines, baseService) || !hasLineOf(lines, bench.web) || len(lines) < 3 {
 		t.Fatalf("the session does not see both failures and the request: %+v", lines)
+	}
+	if !hasLineOf(lines, baseProbe.ID) || !hasLineOf(lines, "operator") {
+		t.Fatalf("the session does not see the probe and account alerts: %+v", lines)
 	}
 
 	got := callBearer(bench.Server, "/api/attention", bearer)
@@ -174,7 +189,7 @@ func TestR_GESTE_9_ADefaultTokenReadsTheAttentionListWithoutTheBase(t *testing.T
 		t.Errorf("the token does not see the failed service: %s", got.Body.String())
 	}
 	for _, line := range seen {
-		if line.Object.ID == baseService || line.Object.Type == "verb_request" {
+		if line.Object.ID == baseService || line.Object.Type == "verb_request" || line.Object.ID == baseProbe.ID || line.Object.Type == "account" {
 			t.Errorf("the token sees %+v", line)
 		}
 	}
