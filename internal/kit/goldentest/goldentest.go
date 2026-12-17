@@ -1,6 +1,8 @@
 package goldentest
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
 	"testing"
@@ -24,4 +26,16 @@ func Compare(t testing.TB, golden, got string) {
 	if got != string(want) {
 		t.Fatalf("sortie différente de %s :\n%s\n(relancer le test avec -update après vérification)", golden, got)
 	}
+}
+
+// Indent met un corps JSON sur plusieurs lignes, dans l'ordre de ses clés :
+// deux branches qui ajoutent chacune une entrée ne touchent plus la même ligne.
+func Indent(t testing.TB, body string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := json.Indent(&out, []byte(body), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	out.WriteByte('\n')
+	return out.String()
 }
