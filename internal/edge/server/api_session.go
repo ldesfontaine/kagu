@@ -106,8 +106,9 @@ type countsResponse struct {
 	// premier objet créé.
 	Modules []moduleStateJSON `json:"modules"`
 	// Les demandes de verbe qui attendent une personne : la pastille de
-	// l'entrée « Agents IA ».
-	VerbRequests verbRequestCounts `json:"verb_requests"`
+	// l'entrée « Agents IA ». Absent pour un jeton : la lecture des demandes
+	// lui est fermée (verb_requests.list).
+	VerbRequests *verbRequestCounts `json:"verb_requests,omitempty"`
 }
 
 type verbRequestCounts struct {
@@ -235,6 +236,13 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 	if s.failed(w, r, err, nil) {
 		return
 	}
+	if _, byToken := apiTokenFrom(r.Context()); !byToken {
+		requests, err := s.verbRequests.ListPending(r.Context())
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		response.VerbRequests = &verbRequestCounts{Pending: len(requests)}
+	}
 	s.writeAPI(w, http.StatusOK, response)
 }
 
@@ -280,10 +288,6 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 	if err != nil {
 		return countsResponse{}, err
 	}
-	requests, err := s.verbRequests.ListPending(ctx)
-	if err != nil {
-		return countsResponse{}, err
-	}
 	return countsResponse{
 		Machines:     machineCounts{Total: total, Online: online},
 		Projects:     len(projects.Projects),
@@ -296,7 +300,6 @@ func (s *Server) countsOf(ctx context.Context) (countsResponse, error) {
 		Modules: httpx.ConvertAll(modules, func(state module.State) moduleStateJSON {
 			return moduleStateJSON{ID: string(state.ID), Configured: state.Configured}
 		}),
-		VerbRequests: verbRequestCounts{Pending: len(requests)},
 	}, nil
 }
 

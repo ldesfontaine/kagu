@@ -145,7 +145,7 @@ func TestR_G2_10_NoRouteCreatesATokenFromAService(t *testing.T) {
 
 // R-GESTE-9 (critère 8 de G1, partie jeton) : un jeton créé par défaut lit
 // GET /api/attention, y voit l'échec d'un service, et rien du socle ni des
-// demandes en attente.
+// demandes en attente (W-M3, troisième clause, ARB-405 §3.3).
 func TestR_GESTE_9_ADefaultTokenReadsTheAttentionListWithoutTheBase(t *testing.T) {
 	bench := newEnvironmentBench(t)
 	baseService := bench.baseService(t)
@@ -222,6 +222,29 @@ func TestR_G2_1_TheCountsSayHowManyRequestsWait(t *testing.T) {
 	server.fileVerbRequest(t, remoteID)
 	if got := read(); got != 1 {
 		t.Fatalf("pending = %d, want 1", got)
+	}
+}
+
+// R-G2-1 : la lecture des demandes est fermée aux jetons, leur nombre aussi ;
+// ni le jeton par défaut ni le jeton limité à un environnement ne le lisent.
+func TestR_G2_1_ATokenDoesNotCountTheRequests(t *testing.T) {
+	bench := newEnvironmentBench(t)
+	defaultBearer, _ := bench.connectedAgent(t, "agent")
+	limitedBearer := bench.issue(t, "staging", environmentReach(bench.staging), verb.StopService)
+	bench.fileVerbRequest(t, remoteID)
+	for name, bearer := range map[string]string{"default": defaultBearer, "limited": limitedBearer} {
+		got := callBearer(bench.Server, "/api/counts", bearer)
+		if got.Code != http.StatusOK {
+			t.Fatalf("%s: counts by token: %d %s", name, got.Code, got.Body.String())
+		}
+		if strings.Contains(got.Body.String(), "verb_requests") {
+			t.Errorf("%s: the token reads the requests: %s", name, got.Body.String())
+		}
+	}
+	var counts countsResponse
+	decodeAPI(t, callAPI(bench.Server, http.MethodGet, "/api/counts", nil), &counts)
+	if counts.VerbRequests == nil || counts.VerbRequests.Pending != 1 {
+		t.Errorf("the session reads %+v, want 1", counts.VerbRequests)
 	}
 }
 
