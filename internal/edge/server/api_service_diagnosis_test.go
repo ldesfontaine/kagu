@@ -270,3 +270,45 @@ func TestR_A4_15_AServiceDiagnosisReadByATokenIsMarked(t *testing.T) {
 	boxed := read(bench.issueReadToken(t, "journaux", verb.LogsRead))
 	requireMarked(t, boxed, "dernier-échec", untrusted.ContainerLog)
 }
+
+// R-G1-4 : le marqueur que le serveur pose à l'écriture d'une capture
+// (untrusted.Strip a remplacé un caractère) se lit dans le dossier ; une
+// capture propre rend false.
+func TestR_G1_4_DiagnosisCaptureCarriesTheStrippedMarker(t *testing.T) {
+	bench := newServiceDiagnosisBench(t)
+	write := func(unit string, at time.Time, line string, stripped bool) {
+		t.Helper()
+		err := bench.db.InsertLogCaptures(context.Background(), remoteID, []agentwire.LogCaptureOf{{
+			ServiceID: bench.serviceID,
+			LogCapture: agentwire.LogCapture{
+				Unit: unit, Reason: agentwire.CaptureDeployFailed, CapturedAt: at.Unix(), Lines: []string{line},
+				Masking: agentwire.CaptureMaskingEnv, Stripped: stripped,
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleaned, changed := untrusted.Strip("a\x1b[31mb")
+	if !changed {
+		t.Fatal("la ligne d'essai doit être nettoyée")
+	}
+	write("dirty", testNow.Add(-time.Minute), cleaned, changed)
+	write("clean", testNow.Add(-time.Hour), "ok", false)
+
+	_, body := bench.read(t, "")
+
+	var raw struct {
+		Logs struct {
+			Captures []map[string]any `json:"captures"`
+		} `json:"logs"`
+	}
+	decodePlainAPI(t, callAPI(bench.Server, http.MethodGet, bench.path, nil), &raw)
+	got := map[string]any{}
+	for _, capture := range raw.Logs.Captures {
+		got[capture["unit"].(string)] = capture["stripped"]
+	}
+	if got["dirty"] != true || got["clean"] != false {
+		t.Errorf("stripped par unité = %v : %s", got, body)
+	}
+}

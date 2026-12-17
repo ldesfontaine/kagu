@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ldesfontaine/kagu/internal/domain/directory"
 	"github.com/ldesfontaine/kagu/internal/gesture/apitoken"
 )
 
@@ -217,18 +218,25 @@ func (db *DB) EnvironmentState(ctx context.Context, id string) (apitoken.Environ
 	return apitoken.EnvironmentState{}, nil
 }
 
-// ServiceEnvironment rend l'environnement du service déclaré, vide s'il n'est
-// rangé nulle part.
-func (db *DB) ServiceEnvironment(ctx context.Context, id string) (string, bool, error) {
-	var environmentID sql.NullString
-	err := db.sql.QueryRowContext(ctx, `SELECT environment_id FROM declared_services WHERE id = ?`, id).Scan(&environmentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+// ServiceState rend l'état du service déclaré : il existe, son environnement,
+// et s'il tient la porte, jugé par la seule définition de l'annuaire.
+func (db *DB) ServiceState(ctx context.Context, id string) (apitoken.ServiceState, error) {
+	found, err := db.GetDeclaredService(ctx, id)
+	if errors.Is(err, directory.ErrNotFound) {
+		return apitoken.ServiceState{}, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("get service environment: %w", err)
+		return apitoken.ServiceState{}, err
 	}
-	return environmentID.String, true, nil
+	projects, err := db.ListProjects(ctx)
+	if err != nil {
+		return apitoken.ServiceState{}, err
+	}
+	return apitoken.ServiceState{
+		Exists:        true,
+		EnvironmentID: found.EnvironmentID,
+		HoldsTheDoor:  found.Definition().HoldsTheDoor(projects),
+	}, nil
 }
 
 // listAPITokenVerbs rend les verbes par jeton, triés ; tokenID vide : de

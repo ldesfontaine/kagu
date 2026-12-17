@@ -27,6 +27,7 @@ const captured = {
   lines: [marked("container_log", "listen tcp 0.0.0.0:8080: bind: address already in use"), marked("container_log", "exit status 1")],
   truncated: false,
   masking: "agent",
+  stripped: false,
 };
 
 const rolledBack: FailedRun = {

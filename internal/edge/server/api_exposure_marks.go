@@ -24,8 +24,12 @@ type knownKeyRequest struct {
 	Label string `json:"label"`
 }
 
+// acceptAllRequest porte ce que l'écran a montré : « 9100/tcp » et des
+// empreintes ; le serveur ne marque que cela.
 type acceptAllRequest struct {
-	Note string `json:"note"`
+	Note         string   `json:"note"`
+	Ports        []string `json:"ports"`
+	Fingerprints []string `json:"fingerprints"`
 }
 
 // acceptAllResponse : ce que « Tout marquer attendu » a écrit.
@@ -72,7 +76,7 @@ func (s *Server) acceptAllExposure(w http.ResponseWriter, r *http.Request) {
 	if !s.readAPI(w, r, &request) {
 		return
 	}
-	accepted, err := s.exposure.AcceptAll(r.Context(), r.PathValue("id"), request.Note)
+	accepted, err := s.exposure.AcceptAll(r.Context(), r.PathValue("id"), request.Note, request.Ports, request.Fingerprints)
 	if s.failed(w, r, err, machine.ErrNotFound) {
 		return
 	}

@@ -3641,6 +3641,13 @@ section_notifications = "Notifications"
 notifications_intro = "Comment {product} prévient : les canaux où partent les alertes, les silences qui les taisent, les seuils qui les ouvrent et le rappel des alertes de danger restées sans lecture."
 
 # Les jetons d'API : la section Agent IA de Paramètres et les refus de l'API.
+# Le point MCP du serveur : les messages JSON-RPC rendus aux clients MCP.
+[mcp]
+parse_error = "Message illisible : un message JSON-RPC 2.0 est attendu."
+invalid_request = "Requête refusée : ce n'est pas un message JSON-RPC 2.0."
+method_unknown = "Méthode inconnue de ce serveur MCP."
+tool_unknown = "Cet outil n'existe pas : aucun outil n'est encore servi."
+
 [api_token]
 invalid = "Jeton d'API refusé : inconnu, révoqué ou expiré."
 route_forbidden = "Requête refusée : un jeton d'API ne lit que les lectures qu'il ouvre (installation.md, « Brancher un agent IA »)."
@@ -5041,6 +5048,17 @@ port_invalid = "Un port est un nombre de 1 à 65535, en tcp ou en udp."
 note_invalid = "La note fait 200 caractères au plus, sans caractère de contrôle."
 fingerprint_invalid = "Une empreinte de clé s'écrit SHA256: suivie de 43 caractères."
 label_invalid = "Le nom d'une clé fait entre 1 et 80 caractères, sans caractère de contrôle."
+not_reported = "Cet élément n'est pas dans le relevé du jour : rien n'est marqué."
+expect = "C'est attendu"
+expect_title = "Port %s attendu"
+expect_help = "Le port n'est plus signalé. Dites pourquoi il écoute, par exemple « métriques Prometheus »."
+note_label = "Note (facultatif)"
+unexpect = "Plus attendu"
+unexpect_title = "Port %s : plus attendu"
+unexpect_question = "Le port %s sera de nouveau signalé s'il ne s'explique pas autrement."
+accept_all = "Tout marquer attendu"
+accept_all_title = "Tout marquer attendu"
+accept_all_help = "Les ports ci-dessus deviennent attendus et les clés reconnues, sous ce nom. Ce que l'agent relève après cet écran reste signalé."
 
 [ssh]
 recognized = "Reconnue"

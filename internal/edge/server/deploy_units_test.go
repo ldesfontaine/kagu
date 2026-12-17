@@ -116,19 +116,19 @@ func TestR_D8_1_WithoutBodyTheDeclarationIsDeployed(t *testing.T) {
 		t.Fatalf("first deploy: %d %s, want 202", first.Code, first.Body.String())
 	}
 	reply := deployReplyOf(t, first)
-	if reply.RunID == "" || reply.Release == nil || *reply.Release != 1 || reply.State != "pending" || reply.ReverseWith != verb.RevertService {
+	if reply.RunID == nil || reply.Release == nil || *reply.Release != 1 || reply.State != "pending" || reply.ReverseWith != verb.RevertService {
 		t.Errorf("first reply: %+v", reply)
 	}
-	if kind := runKindOf(t, server, reply.RunID); kind != string(agentwire.KindDockerDeploy) {
+	if kind := runKindOf(t, server, *reply.RunID); kind != string(agentwire.KindDockerDeploy) {
 		t.Errorf("a service never deployed sent %s, want docker.deploy", kind)
 	}
-	finishOrder(t, server, session, reply.RunID)
+	finishOrder(t, server, session, *reply.RunID)
 
 	next := callBearerBody(server.Server, http.MethodPost, deployPath(serviceID), bearer, "")
 	if next.Code != http.StatusAccepted {
 		t.Fatalf("second deploy: %d %s, want 202", next.Code, next.Body.String())
 	}
-	if kind := runKindOf(t, server, deployReplyOf(t, next).RunID); kind != string(agentwire.KindDockerUpdate) {
+	if kind := runKindOf(t, server, *deployReplyOf(t, next).RunID); kind != string(agentwire.KindDockerUpdate) {
 		t.Errorf("a deployed service sent %s, want docker.update", kind)
 	}
 }
@@ -158,8 +158,8 @@ func TestR_D8_1_UnitsChangeTheVersionAndTheTokenIsTheAuthor(t *testing.T) {
 	}
 
 	again := callBearerBody(bench.Server, http.MethodPost, deployPath(bench.serviceID), bearer, deployUnitsBody(unitsNewTag, unitsDigest))
-	if again.Code != http.StatusOK || deployReplyOf(t, again).RunID != reply.RunID {
-		t.Errorf("replay: %d %s, want 200 and the same run %s", again.Code, again.Body.String(), reply.RunID)
+	if again.Code != http.StatusOK || *deployReplyOf(t, again).RunID != *reply.RunID {
+		t.Errorf("replay: %d %s, want 200 and the same run %s", again.Code, again.Body.String(), *reply.RunID)
 	}
 	other := callBearerBody(bench.Server, http.MethodPost, deployPath(bench.serviceID), bearer, deployUnitsBody("16.6", unitsDigest))
 	if other.Code != http.StatusConflict || errorCode(t, other) != "deploy.service_busy" {

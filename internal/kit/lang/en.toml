@@ -3640,6 +3640,13 @@ mail_to_invalid = "Test address refused: “name@domain”."
 section_notifications = "Notifications"
 notifications_intro = "How {product} notifies you: the channels alerts go to, the silences that mute them, the thresholds that open them and the reminder of danger alerts left unread."
 
+# The server's MCP endpoint: the JSON-RPC messages returned to MCP clients.
+[mcp]
+parse_error = "Unreadable message: a JSON-RPC 2.0 message is expected."
+invalid_request = "Request refused: this is not a JSON-RPC 2.0 message."
+method_unknown = "Method unknown to this MCP server."
+tool_unknown = "This tool does not exist: no tool is served yet."
+
 # API tokens: the AI agent section of Settings and the API's refusals.
 [api_token]
 invalid = "API token refused: unknown, revoked or expired."
@@ -5041,6 +5048,17 @@ port_invalid = "A port is a number from 1 to 65535, over tcp or udp."
 note_invalid = "A note is 200 characters at most, with no control character."
 fingerprint_invalid = "A key fingerprint is written SHA256: followed by 43 characters."
 label_invalid = "A key name is between 1 and 80 characters, with no control character."
+not_reported = "This item is not in today's report: nothing is marked."
+expect = "It's expected"
+expect_title = "Port %s expected"
+expect_help = "The port is no longer flagged. Say why it is listening, for example “Prometheus metrics”."
+note_label = "Note (optional)"
+unexpect = "No longer expected"
+unexpect_title = "Port %s: no longer expected"
+unexpect_question = "Port %s will be flagged again unless something else explains it."
+accept_all = "Mark everything expected"
+accept_all_title = "Mark everything expected"
+accept_all_help = "The ports above become expected and the keys recognized, under this name. Anything the agent reports after this screen stays flagged."
 
 [ssh]
 recognized = "Recognized"

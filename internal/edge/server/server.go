@@ -24,6 +24,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/domain/restic"
 	"github.com/ldesfontaine/kagu/internal/domain/settings"
 	"github.com/ldesfontaine/kagu/internal/edge/server/agentapi"
+	"github.com/ldesfontaine/kagu/internal/edge/server/mcp"
 	pingapi "github.com/ldesfontaine/kagu/internal/edge/server/ping" // ping : l'aide des tests du même nom
 	"github.com/ldesfontaine/kagu/internal/edge/server/public"
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
@@ -438,7 +439,7 @@ type ExposureService interface {
 	UnmarkPortExpected(ctx context.Context, machineID string, port int, protocol hostconn.Protocol) error
 	RecogniseKey(ctx context.Context, fingerprint, label string) error
 	ForgetKey(ctx context.Context, fingerprint string) error
-	AcceptAll(ctx context.Context, machineID, note string) (exposure.Accepted, error)
+	AcceptAll(ctx context.Context, machineID, note string, ports, fingerprints []string) (exposure.Accepted, error)
 	// Review relit la machine après un relevé (agentapi).
 	Review(ctx context.Context, machineID string) error
 }
@@ -567,6 +568,7 @@ type Server struct {
 	// verbRequests tient les demandes des verbes à confirmation.
 	verbRequests VerbRequestService
 	mcpCheck     *mcpcheck.Checker
+	mcp          *mcp.Endpoint
 	mcpURL       string
 	auth         AuthService
 	actions      ActionService
@@ -884,6 +886,7 @@ func New(opts Options) (*Server, error) {
 		Clock:         opts.Clock,
 	})
 	server.mcpCheck = mcpcheck.New(opts.MCPURL, server.now)
+	server.mcp = mcp.New(mcp.Options{Now: server.now})
 	routed := server.refuseEncodedSlash(server.mux())
 	if opts.ResponseWriteTimeout > 0 {
 		routed = boundResponseWrite(opts.ResponseWriteTimeout, routed)
