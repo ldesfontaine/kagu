@@ -110,7 +110,7 @@ func (s *Service) runOnServer(ctx context.Context, plan Plan, local *Destination
 		return action.Run{}, err
 	}
 	run := sent.run
-	if err := s.store.NoteBackupAttempt(ctx, plan.Subject, at, "", run.ID); err != nil {
+	if err := s.noteAttempt(ctx, plan.Subject, at, "", run.ID); err != nil {
 		return run, fmt.Errorf("note backup attempt: %w", err)
 	}
 	s.followServerRun(plan, at, sent)
@@ -121,6 +121,17 @@ func (s *Service) runOnServer(ctx context.Context, plan Plan, local *Destination
 	})
 	s.changed()
 	return run, nil
+}
+
+// noteAttempt écrit la tentative sur le plan ; la base portée par une destination
+// externe peut n'avoir aucun plan : sa tentative n'a alors nulle part où se noter,
+// et l'historique des sauvegardes la garde.
+func (s *Service) noteAttempt(ctx context.Context, subject string, at time.Time, errKey, runID string) error {
+	err := s.store.NoteBackupAttempt(ctx, subject, at, errKey, runID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // followServerRun écrit dans l'historique ce que devient la sauvegarde de la
@@ -181,7 +192,7 @@ func (s *Service) noteFailure(ctx context.Context, plan Plan, local *Destination
 		s.logger.Error("backup not prepared", "subject", plan.Subject, "error", cause)
 		key, result = PrepareFailedKey, ResultFailed
 	}
-	if err := s.store.NoteBackupAttempt(ctx, plan.Subject, at, key, ""); err != nil {
+	if err := s.noteAttempt(ctx, plan.Subject, at, key, ""); err != nil {
 		s.logger.Error("note backup attempt", "error", err)
 	}
 	// Un plan machine refusé avant sa première cible n'a pas de source : c'est
