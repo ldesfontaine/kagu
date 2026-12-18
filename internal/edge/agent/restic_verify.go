@@ -276,19 +276,24 @@ func (v verification) dump(ctx context.Context, snapshotID string, file restic.N
 }
 
 // limitedBuffer garde la sortie d'une commande jusqu'à une borne ; au-delà,
-// elle est jetée et overflowed le dit.
+// elle est jetée et overflowed le dit. Le tampon n'est pas embarqué : son
+// ReadFrom, promu, laisserait io.Copy écrire sans passer par Write.
 type limitedBuffer struct {
-	bytes.Buffer
+	buffer     bytes.Buffer
 	limit      int
 	overflowed bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.buffer.Len()+len(p) > b.limit {
 		b.overflowed = true
 		return len(p), nil
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
+}
+
+func (b *limitedBuffer) Bytes() []byte {
+	return b.buffer.Bytes()
 }
 
 // boundedSink compte les octets que restic dump écrit et les jette. À la
