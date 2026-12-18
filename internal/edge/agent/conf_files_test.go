@@ -472,3 +472,35 @@ func forgedFileList(entries []string) []byte {
 	encoded, _ := json.Marshal(entries)
 	return encoded
 }
+
+// E08-01 (FIX-1.0-CATALOGUE) : le conteneur d'un modèle (Apache de WordPress)
+// n'est ni le compte de l'agent ni son groupe : conf/<unité>/, qu'il reçoit
+// monté, doit se traverser de tous. Le mode est écrit en dur, pas lu de la
+// constante : un retour à 0750 fait rougir le test.
+func TestR_D4_2_ConfDirsAreTraversableByAContainerAccount(t *testing.T) {
+	const traversable os.FileMode = 0o755
+	t.Run("a new service gets 0755 dirs", func(t *testing.T) {
+		b := newDockerBench(t)
+		b.deployConf(t, readConfCase(t, "per-file"), false)
+		for _, dir := range []string{"conf", "conf/web"} {
+			if got := mode(t, b.path("site", filepath.FromSlash(dir))); got != traversable {
+				t.Errorf("%s mode %v, want %v", dir, got, traversable)
+			}
+		}
+	})
+	t.Run("a dir left in 0750 by an earlier version is opened again", func(t *testing.T) {
+		b := newDockerBench(t)
+		b.deployConf(t, readConfCase(t, "per-file"), false)
+		for _, dir := range []string{"conf", "conf/web"} {
+			if err := os.Chmod(b.path("site", filepath.FromSlash(dir)), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.deployConf(t, readConfCase(t, "per-file"), true)
+		for _, dir := range []string{"conf", "conf/web"} {
+			if got := mode(t, b.path("site", filepath.FromSlash(dir))); got != traversable {
+				t.Errorf("%s mode %v after the redeploy, want %v", dir, got, traversable)
+			}
+		}
+	})
+}

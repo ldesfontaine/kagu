@@ -23,9 +23,11 @@ import (
 // fichier posé à la main, les routes d'un autre service, rien d'autre ne
 // part.
 const (
-	// confDirMode : conf/ et ses dossiers, au compte de l'agent et à son
-	// groupe ; un fichier se lit de tous (0644), le conteneur le lit.
-	confDirMode  = 0o750
+	// confDirMode : conf/ et ses dossiers, au compte de l'agent ; un dossier
+	// se traverse et un fichier se lit de tous (0755, 0644) : le compte du
+	// conteneur n'est ni celui de l'agent ni de son groupe, et le dossier
+	// monté garde ce mode. Le dossier du service (0700) ferme la machine.
+	confDirMode  = 0o755
 	confFileMode = 0o644
 	// confListMode : la liste n'est lue que de l'agent.
 	confListMode = 0o600
@@ -96,7 +98,7 @@ func judgeConfFile(dir *os.Root, name string) error {
 }
 
 // writeConfFiles écrit les fichiers de l'ordre, chacun à côté puis renommé
-// (0644), dans des dossiers en 0750 ; retire ceux que la liste d'avant nomme
+// (0644), dans des dossiers en 0755 ; retire ceux que la liste d'avant nomme
 // et que l'ordre ne porte plus ; puis écrit la nouvelle liste. Rend
 // l'empreinte du contenu déclaré de chaque fichier écrit, par clé.
 func writeConfFiles(dir *os.Root, files []agentwire.OrderFile) (map[string]string, error) {
@@ -105,7 +107,7 @@ func writeConfFiles(dir *os.Root, files []agentwire.OrderFile) (map[string]strin
 		return nil, nil
 	}
 	for _, name := range confDirsOf(files) {
-		if err := ensureDir(dir, name, confDirMode); err != nil {
+		if err := ensureConfDir(dir, name); err != nil {
 			return nil, err
 		}
 	}
@@ -130,6 +132,18 @@ func writeConfFiles(dir *os.Root, files []agentwire.OrderFile) (map[string]strin
 		return nil, failWith(agentwire.ReasonPathUnwritable, err)
 	}
 	return digests, nil
+}
+
+// ensureConfDir crée un dossier de conf/ en confDirMode, et remet à ce mode
+// celui qu'une version d'avant a laissé en 0750 : le conteneur ne le
+// traverserait pas. ensureDir a déjà refusé un lien à sa place. Le chmod ne
+// fait pas échouer l'ordre : un dossier d'un autre compte reste tel quel.
+func ensureConfDir(dir *os.Root, name string) error {
+	if err := ensureDir(dir, name, confDirMode); err != nil {
+		return err
+	}
+	_ = dir.Chmod(name, confDirMode)
+	return nil
 }
 
 // listedConfFiles relit la liste de ce que l'agent a écrit ; seules les clés

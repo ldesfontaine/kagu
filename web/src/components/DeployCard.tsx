@@ -8,7 +8,7 @@ import { useI18n, useT } from "../i18n/context";
 import { stateTones } from "../lib/actions";
 import { orderKindLabel } from "../lib/agentUpdate";
 import { newExternalDestinationPath } from "../lib/backups";
-import { forgetSecrets, heldSecrets } from "../lib/heldSecrets";
+import { askedSecrets, forgetSecrets, heldSecrets, valuesToSend } from "../lib/heldSecrets";
 import { formatWhen } from "../lib/time";
 import { AgentGate } from "./AgentGate";
 import { Button } from "./Button";
@@ -27,8 +27,7 @@ import "./DeployCard.scss";
 
 // Déployer un service d'origine Compose : le plan (où, quoi), le dernier
 // ordre et son état, et les gestes. Le compose.yml est celui que le serveur
-// génère de l'annuaire, montré tel qu'il sera écrit ; une valeur secrète se
-// pose depuis l'onglet Variables. Une montée
+// génère de l'annuaire, montré tel qu'il sera écrit. Une montée
 // de version revenue en arrière se dit sous le dernier ordre. Arrêter,
 // relancer, retirer et purger sont ceux que le serveur rend (gestures).
 export function DeployCard({ serviceID, serviceName }: { serviceID: string; serviceName: string }) {
@@ -183,11 +182,10 @@ function PlanBody({ plan }: { plan: DeployPlan }) {
   );
 }
 
-// La confirmation : le nom de la version, replié, puis l'ordre. Aucune valeur
-// ne se pose ici : « Poser… » de l'onglet Variables en porte une avec son
-// déploiement. Seules partent celles que l'assistant d'installation a
-// laissées en mémoire du navigateur (lib/heldSecrets) ; elles s'oublient
-// quand l'ordre est parti. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
+// La confirmation : le nom de la version, replié, puis l'ordre. Partent les
+// valeurs que l'assistant d'installation a laissées en mémoire du navigateur
+// (lib/heldSecrets) et celles que le plan dit manquantes et que la personne
+// saisit ici ; elles s'oublient quand l'ordre est parti. Fermer avec une saisie demande d'abord s'il faut l'abandonner.
 // Un nom laissé vide prend l'étiquette de l'image, que le serveur choisit.
 // La sauvegarde d'avant (R-SAUV-7) se dit avant l'ordre ; ratée, « Déployer
 // sans sauvegarde » est un second bouton, qui dit ce qu'il coûte.
@@ -196,8 +194,13 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
   const action = useAction();
   const [label, setLabel] = useState("");
   const held = heldSecrets(plan.service_id);
+  // Une valeur que ni la machine ni l'installation n'ont gardée se saisit ici,
+  // avec le déploiement : elle part scellée, comme celles de « Poser… ».
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const asked = askedSecrets(plan.missing_variables, held);
+  const askedFilled = asked.every((name) => (typed[name] ?? "").trim() !== "");
   const send = (withoutBackup: boolean) => {
-    action.run(() => deployService(plan.service_id, plan.deployed, held, label, withoutBackup), {
+    action.run(() => deployService(plan.service_id, plan.deployed, valuesToSend(held, typed), label, withoutBackup), {
       topic: "actions",
       onDone: () => {
         forgetSecrets(plan.service_id);
@@ -210,7 +213,7 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
     <Modal
       title={t(plan.deployed ? "deploy.confirm_redeploy" : "deploy.confirm")}
       onClose={onClose}
-      dirty={label !== ""}
+      dirty={label !== "" || Object.keys(typed).length > 0}
       wide
       actions={
         <>
@@ -219,11 +222,11 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
             {(offline) => (
               <>
                 {offersWithoutBackup && (
-                  <Button variant="secondary" onClick={() => send(true)} disabled={action.busy || offline}>
+                  <Button variant="secondary" onClick={() => send(true)} disabled={action.busy || offline || !askedFilled}>
                     {t("deploy.without_backup")}
                   </Button>
                 )}
-                <Button variant="primary" icon="box" onClick={() => send(false)} disabled={action.busy || offline}>
+                <Button variant="primary" icon="box" onClick={() => send(false)} disabled={action.busy || offline || !askedFilled}>
                   {t(plan.deployed ? "deploy.redeploy" : "deploy.deploy")}
                 </Button>
               </>
@@ -238,6 +241,21 @@ function DeployDialog({ plan, onClose }: { plan: DeployPlan; onClose: () => void
       <Failure error={action.error} gesture={{ machineID: plan.machine_id }} />
       {offersWithoutBackup && <Note tone="warn">{t("deploy.without_backup_hint")}</Note>}
       {held !== null && <Note tone="neutral">{t("deploy.held_secrets", Object.keys(held).join(", "))}</Note>}
+      {asked.length > 0 && <Note tone="neutral">{t("deploy.missing_secret_notice")}</Note>}
+      {asked.map((name) => (
+        <Field key={name} label={name} htmlFor={`deploy-secret-${name}`}>
+          <Input
+            id={`deploy-secret-${name}`}
+            mono
+            type="password"
+            value={typed[name] ?? ""}
+            onChange={(event) => setTyped((current) => ({ ...current, [name]: event.target.value }))}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        </Field>
+      ))}
       <Fold label={t("release.label")} initiallyOpen={false}>
         <Field label={t("release.label")} htmlFor="deploy-label" help={t("release.label_hint", plan.default_label)}>
           <Input id="deploy-label" mono type="text" maxLength={64} value={label} placeholder={plan.default_label} onChange={(event) => setLabel(event.target.value)} />

@@ -22,3 +22,23 @@ export function heldSecrets(serviceID: string): Record<string, string> | null {
 export function forgetSecrets(serviceID: string): void {
   held.delete(serviceID);
 }
+
+// Les noms que « Déployer » demande : ceux que la machine n'a pas et que
+// l'installation n'a pas laissés en mémoire (page rechargée, autre
+// navigateur). Le serveur dit ce qui manque ; l'écran ne le recalcule pas.
+export function askedSecrets(missing: string[], held: Record<string, string> | null): string[] {
+  return missing.filter((name) => held === null || !(name in held));
+}
+
+// Les valeurs qui partent avec l'ordre : celles de l'installation, puis celles
+// qu'on vient de saisir (un champ vide n'est pas une valeur). null : aucune,
+// le .env de la machine reste.
+export function valuesToSend(held: Record<string, string> | null, typed: Record<string, string>): Record<string, string> | null {
+  const values: Record<string, string> = { ...held };
+  for (const [name, value] of Object.entries(typed)) {
+    if (value.trim() !== "") {
+      values[name] = value;
+    }
+  }
+  return Object.keys(values).length === 0 ? null : values;
+}

@@ -182,7 +182,7 @@ export interface Assistant {
   model_digest: string;
   project: AssistantField;
   environment: AssistantField;
-  address: { value: string; no_index: boolean };
+  address: { value: string; no_index: boolean; required: boolean };
   secrets: { drawn: string[]; typed: AssistantTyped[] };
   more: { service_name: string; choose_machine: boolean; machine: string; machines: AssistantMachine[] };
   folder: string;

@@ -254,6 +254,19 @@ func HasEnvMarker(value string) bool {
 	return envMarkers.Replace(value) != value
 }
 
+// CitesAddress dit si une unité cite ${address} dans son env : sans adresse, le
+// rendu refuse ce service (deploy.env_marker_unknown).
+func (d ServiceDefinition) CitesAddress() bool {
+	for _, unit := range d.Units {
+		for _, value := range unit.Env {
+			if strings.Contains(value, MarkerAddress) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Les quatre champs que le compose.yml rend se jugent par les bornes
 // d'agentwire, celles que le rendu et l'agent rejugent ; un binaire n'en
 // porte aucun.

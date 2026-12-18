@@ -26,6 +26,9 @@ type assistantFieldJSON struct {
 type assistantAddressJSON struct {
 	Value   string `json:"value"`
 	NoIndex bool   `json:"no_index"`
+	// Required : le modèle cite l'adresse du service dans son env ; sans
+	// adresse, le déploiement est refusé (deploy.env_marker_unknown).
+	Required bool `json:"required"`
 }
 
 type assistantTypedJSON struct {
@@ -112,7 +115,7 @@ func (s *Server) getCatalogAssistant(w http.ResponseWriter, r *http.Request) {
 		ModelDigest: model.Digest,
 		Project:     assistantProject(model, projects, place),
 		Environment: assistantEnvironment(model, projects, place),
-		Address:     assistantAddressJSON{Value: preview.Address, NoIndex: preview.NoIndex},
+		Address:     assistantAddressJSON{Value: preview.Address, NoIndex: preview.NoIndex, Required: definition.CitesAddress()},
 		Secrets:     assistantSecretsOf(catalog.SecretsOf(definition.Variables)),
 		More:        assistantMoreJSON{ServiceName: preview.Name, ChooseMachine: len(machines) > 1, Machine: chosen, Machines: machines},
 		Folder:      preview.Folder,

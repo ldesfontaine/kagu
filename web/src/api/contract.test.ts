@@ -1240,6 +1240,7 @@ const deployPlan = shape<DeployPlan>("DeployPlan", {
   compose: value,
   data_dirs: value,
   shared_with: value,
+  missing_variables: value,
   state: value,
   service_busy: value,
   last_run: actionRun,
