@@ -218,7 +218,7 @@ func serviceNodes(services []Service, annotations Annotations, options ExportOpt
 		if len(item.Variables) > 0 {
 			entry.add("variables", sequence(variableNodes(item.Variables)))
 		}
-		if item.FirstStart != nil {
+		if item.FirstStart != nil && !options.WithoutThirdPartyText {
 			entry.add("first_start", firstStartNode(*item.FirstStart))
 		}
 		if len(item.Units) > 0 {
@@ -258,10 +258,10 @@ func unitNodes(units []Unit, annotations Annotations, options ExportOptions) []*
 		if len(item.DataMounts) > 0 {
 			entry.add("data", sequence(dataMountNodes(item.DataMounts)))
 		}
-		if len(item.Env) > 0 {
+		if len(item.Env) > 0 && !options.WithoutThirdPartyText {
 			entry.add("env", environmentNode(item.Env))
 		}
-		if len(item.EnvHelp) > 0 {
+		if len(item.EnvHelp) > 0 && !options.WithoutThirdPartyText {
 			entry.add("env_help", environmentNode(item.EnvHelp))
 		}
 		if len(item.Expose) > 0 {
@@ -273,10 +273,10 @@ func unitNodes(units []Unit, annotations Annotations, options ExportOptions) []*
 		if item.Health != nil {
 			entry.add("health", healthNode(*item.Health))
 		}
-		if len(item.Command) > 0 {
+		if len(item.Command) > 0 && !options.WithoutThirdPartyText {
 			entry.add("command", shortList(item.Command, quoted))
 		}
-		if len(item.Entrypoint) > 0 {
+		if len(item.Entrypoint) > 0 && !options.WithoutThirdPartyText {
 			entry.add("entrypoint", shortList(item.Entrypoint, quoted))
 		}
 		if item.MemoryLimitMB > 0 {
@@ -286,7 +286,7 @@ func unitNodes(units []Unit, annotations Annotations, options ExportOptions) []*
 			entry.add("files", sequence(fileNodes(item.Files, options)))
 		}
 		entry.addText("conf_dir", item.ConfDir)
-		if len(item.PreDeploy) > 0 {
+		if len(item.PreDeploy) > 0 && !options.WithoutThirdPartyText {
 			entry.add("pre_deploy", sequence(commandNodes(item.PreDeploy)))
 		}
 		if item.MigratesOnStart {
@@ -354,14 +354,14 @@ func variableNodes(variables []directory.Variable) []*yaml.Node {
 
 // fileNodes écrit chaque fichier par nom, chemin (absent sous conf_dir) et
 // contenu, jamais l'empreinte, que l'annuaire pose. Sans le contenu quand
-// l'export le retire (options.WithoutFileText).
+// l'export le retire (options.WithoutThirdPartyText).
 func fileNodes(files []directory.FileDefinition, options ExportOptions) []*yaml.Node {
 	nodes := make([]*yaml.Node, 0, len(files))
 	for _, file := range files {
 		entry := block()
 		entry.add("name", text(file.Name))
 		entry.addText("path", file.Path)
-		if !options.WithoutFileText {
+		if !options.WithoutThirdPartyText {
 			entry.add("content", contentNode(file.Content))
 		}
 		nodes = append(nodes, entry.Node)

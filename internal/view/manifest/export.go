@@ -18,10 +18,12 @@ type ExportOptions struct {
 	// laissent deviner, pour que l'opérateur le relise avant d'appliquer.
 	// Sans lui, l'export est l'annuaire et rien d'autre.
 	Propose bool
-	// WithoutFileText n'écrit pas le contenu des fichiers déclarés, seulement
-	// leur nom et leur chemin : un texte que Kagu n'a pas écrit ne sort pas à
-	// un jeton sans sa forme marquée (R-GESTE-7).
-	WithoutFileText bool
+	// WithoutThirdPartyText n'écrit ni le contenu des fichiers déclarés
+	// (seulement leur nom et leur chemin) ni env, env_help, command,
+	// entrypoint, pre_deploy, first_start : des textes qu'un modèle importé ou
+	// un jeton qui déclare ont pu écrire, et qui ne sortent pas à un jeton
+	// sans leur forme marquée (R-GESTE-7, R-D6-13).
+	WithoutThirdPartyText bool
 }
 
 // Export écrit tout l'annuaire dans le format que la lecture comprend :
