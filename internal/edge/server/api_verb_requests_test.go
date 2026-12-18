@@ -754,12 +754,28 @@ func TestR_G2_9_ThreeRefusalsSuspendTheTokenUntilTheOperatorResumesIt(t *testing
 	if resumed := callAPI(server.Server, http.MethodPost, resumePath, nil); resumed.Code != http.StatusNoContent {
 		t.Fatalf("resume: %d %s", resumed.Code, resumed.Body.String())
 	}
-	if events := server.auditSince(t, before); len(events) != 1 || events[0].Action != audit.VerbResume || events[0].ObjectID != token.ID {
+	if events := server.auditSince(t, before); len(events) != 1 || events[0].Action != audit.VerbResume || events[0].ObjectID != token.ID || events[0].ObjectName != "agent" {
 		t.Fatalf("audit %+v, want a single resume", events)
 	}
 	server.askDeletion(t, bearer, remoteID)
 
 	if unknown := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/inconnu/actions/resume-requests", nil); unknown.Code != http.StatusNotFound {
 		t.Fatalf("unknown token: %d", unknown.Code)
+	}
+}
+
+// R-G2-9 : « Relancer » un jeton qui n'est pas suspendu rend 409
+// verb_request.not_suspended et n'écrit rien à l'audit.
+func TestR_G2_9_ResumingATokenThatIsNotSuspendedChangesNothing(t *testing.T) {
+	server := newTestServer(t)
+	_, token := server.issueWriteToken(t, "agent", "machine.delete")
+	before := server.latestAuditID(t)
+
+	got := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/"+token.ID+"/actions/resume-requests", nil)
+	if got.Code != http.StatusConflict || errorCode(t, got) != "verb_request.not_suspended" {
+		t.Fatalf("resume of a token that is not suspended: %d %s", got.Code, got.Body.String())
+	}
+	if events := server.auditSince(t, before); len(events) != 0 {
+		t.Fatalf("audit %+v, want nothing", events)
 	}
 }

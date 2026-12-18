@@ -4272,6 +4272,7 @@ too_many = "Ce jeton a déjà trop de demandes en attente : traitez-les d'abord.
 suspended = "Les demandes de ce jeton sont suspendues : trois ont été refusées en une heure. Relancez-le pour qu'il redépose."
 expired = "Cette demande a expiré : le jeton doit la redéposer."
 already_decided = "Cette demande a déjà été confirmée ou refusée."
+not_suspended = "Les demandes de ce jeton ne sont pas suspendues : rien à relancer."
 lapsed = "Cette demande est caduque : le jeton qui l'a déposée ne la permet plus, rien n'est fait. Le jeton doit la redéposer."
 verb_removed = "Ce geste n'existe plus : la demande est refusée, rien n'est fait. Le jeton doit en redéposer une avec un geste actuel."
 title = "Gestes à confirmer"

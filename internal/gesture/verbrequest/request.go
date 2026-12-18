@@ -71,6 +71,8 @@ var (
 	// l'opérateur ne le relance pas, rien ne se dépose.
 	ErrSuspended = refusal.Throttled("verb_request.suspended", "the requests of this token are suspended after repeated refusals")
 	ErrExpired   = refusal.Conflict("verb_request.expired", "the request expired before it was confirmed")
+	// « Relancer » un jeton qui n'est pas suspendu ne change rien.
+	ErrNotSuspended = refusal.Conflict("verb_request.not_suspended", "the requests of this token are not suspended")
 	// Le verbe a quitté le registre depuis le dépôt de la demande : elle est
 	// refusée, rien n'est rejoué.
 	ErrVerbRemoved = refusal.Conflict("verb_request.verb_removed", "the verb of the request is no longer offered: the request is refused")

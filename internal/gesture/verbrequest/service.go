@@ -35,9 +35,10 @@ type Store interface {
 	// since, et suspend le jeton d'un seul geste quand il en reste limit ou
 	// plus ; suspended dit si ce refus vient de le suspendre.
 	NoteVerbRequestRefusal(ctx context.Context, tokenID string, at, since time.Time, limit int) (suspended bool, err error)
-	// ResumeVerbRequests lève la suspension et oublie les refus du jeton ;
-	// ErrNotFound si le jeton n'existe pas.
-	ResumeVerbRequests(ctx context.Context, tokenID string) error
+	// ResumeVerbRequests lève la suspension et oublie les refus du jeton, et
+	// rend le nom du jeton ; ErrNotFound si le jeton n'existe pas,
+	// ErrNotSuspended s'il ne l'est pas (rien n'est alors changé).
+	ResumeVerbRequests(ctx context.Context, tokenID string) (tokenName string, err error)
 }
 
 // Watcher apprend qu'une demande est apparue, décidée ou échue.
@@ -222,11 +223,12 @@ func (s *Service) Reject(ctx context.Context, id string) (Request, error) {
 // Resume lève la suspension d'un jeton (« Relancer ») : il redépose, et ses
 // refus d'avant ne comptent plus.
 func (s *Service) Resume(ctx context.Context, tokenID string) error {
-	if err := s.store.ResumeVerbRequests(ctx, tokenID); err != nil {
+	tokenName, err := s.store.ResumeVerbRequests(ctx, tokenID)
+	if err != nil {
 		return err
 	}
 	s.logger.Info("verb requests resumed", "token_id", tokenID)
-	s.auditor.Record(ctx, audit.Event{Action: audit.VerbResume, ObjectID: tokenID})
+	s.auditor.Record(ctx, audit.Event{Action: audit.VerbResume, ObjectID: tokenID, ObjectName: tokenName})
 	s.announce()
 	return nil
 }
