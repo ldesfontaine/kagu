@@ -335,11 +335,15 @@ func TestAudit_NamesTheTokenNeverItsSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 4 {
+	if len(events) != 5 {
 		t.Fatalf("events: %+v", events)
 	}
-	// Du plus récent au plus ancien.
-	all, second, revoke, first := events[0], events[1], events[2], events[3]
+	// Du plus récent au plus ancien : le total, la révocation du second
+	// jeton par « tout révoquer », sa création, puis le premier jeton.
+	all, secondRevoked, second, revoke, first := events[0], events[1], events[2], events[3], events[4]
+	if secondRevoked.Action != audit.APITokenRevoke || secondRevoked.ObjectID != second.ObjectID || secondRevoked.ObjectName != "second" {
+		t.Fatalf("revoke all names no token: %+v", secondRevoked)
+	}
 	if first.Action != audit.APITokenCreate || first.ObjectID != token.ID || first.ObjectName != "mcp-maison" ||
 		first.Details["scope"] != "read" || first.Details["expires_at"] != testNow.Add(7*24*time.Hour).Format(time.RFC3339) || first.ObjectKind != audit.ObjectAPIToken {
 		t.Fatalf("create event %+v", first)

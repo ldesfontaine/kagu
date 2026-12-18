@@ -449,7 +449,7 @@ func TestAPITokensAPI_ListCreateRevoke(t *testing.T) {
 		server.issueAPIToken(t, name)
 	}
 	var revoked revokedAPITokensResponse
-	all := callAPI(server.Server, http.MethodDelete, "/api/settings/api-tokens", nil)
+	all := callAPI(server.Server, http.MethodPost, "/api/settings/api-tokens/revoke-all", nil)
 	decodeAPI(t, all, &revoked)
 	if all.Code != http.StatusOK || revoked.Revoked != 2 {
 		t.Fatalf("revoke all: %d %s", all.Code, all.Body.String())

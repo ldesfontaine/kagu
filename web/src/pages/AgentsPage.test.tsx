@@ -47,6 +47,7 @@ vi.mock("../api/apiTokens", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/apiTokens")>()),
   useAPITokens: () => ({ data: tokens, error: null, reload: () => {} }),
 }));
+vi.mock("../api/agentActivity", () => ({ useAgentActivity: () => ({ data: null, error: null, reload: () => {} }) }));
 vi.mock("../api/mcpCheck", () => ({ useMCPCheck: () => ({ data: check, error: null, reload: () => {} }) }));
 vi.mock("../api/gestures", () => ({ useGestures: () => ({ data: { gestures }, error: null, reload: () => {} }) }));
 

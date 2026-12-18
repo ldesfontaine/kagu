@@ -75,6 +75,7 @@ test("la révocation de tous les jetons se dit en entier, avec ou sans jeton", (
   expect(actionLabel(t, { action: "api_token.revoke", details: { all: "true", api_tokens: "0" } })).toBe("audit.verb_revoke_none");
   expect(actionLabel(t, { action: "api_token.revoke", details: { all: "true", api_tokens: "3" } })).toBe("audit.verb_revoke_all:3");
   expect(actionLabel(t, { action: "api_token.revoke", details: {} })).toBe("audit.verb_revoke");
+  expect(actionLabel(t, { action: "api_token.revoke", details: { bulk: "true" } })).toBe("audit.verb_revoke_bulk");
 });
 
 test("un ordre qui pose des variables les nomme, sans valeur", () => {

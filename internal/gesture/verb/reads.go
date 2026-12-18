@@ -334,6 +334,8 @@ func init() {
 		{ID: "alert.mutes.list", Route: "GET /api/alerts/mutes", Reason: unlisted},
 		{ID: "verb_requests.list", Route: "GET /api/verb-requests", Reason: closedGesture},
 		{ID: "settings.api_tokens.list", Route: "GET /api/settings/api-tokens", Reason: access},
+		// Ce que les jetons ont fait : un jeton ne lit pas ce que les autres ont fait (G2, R-G2-4).
+		{ID: "agents.activity.read", Route: "GET /api/agents/activity", Reason: access},
 		{ID: "settings.mcp.read", Route: "GET /api/settings/mcp", Reason: access},
 		{ID: "settings.thresholds.read", Route: "GET /api/settings/thresholds", Reason: unlisted},
 		{ID: "settings.reminder.read", Route: "GET /api/settings/reminder", Reason: unlisted},

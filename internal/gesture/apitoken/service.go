@@ -22,7 +22,7 @@ type Store interface {
 	ListAPITokens(ctx context.Context) ([]Token, error)
 	TouchAPIToken(ctx context.Context, id string, at time.Time) error
 	DeleteAPIToken(ctx context.Context, id string) error
-	DeleteAllAPITokens(ctx context.Context, now time.Time) (int, error)
+	DeleteAllAPITokens(ctx context.Context, now time.Time) ([]Revoked, error)
 	PurgeExpiredAPITokens(ctx context.Context, before time.Time) error
 	// MachineExists juge les machines d'une portée.
 	MachineExists(ctx context.Context, id string) (bool, error)
@@ -200,19 +200,34 @@ func (s *Service) Revoke(ctx context.Context, id string) error {
 	return nil
 }
 
+// Revoked est un jeton que RevokeAll vient d'effacer : de quoi nommer sa
+// ligne d'audit, car il n'existe plus pour être relu.
+type Revoked struct {
+	ID   string
+	Name string
+}
+
 // RevokeAll efface tous les jetons et dit combien. Un compte créé ou
-// recréé n'a pas à hériter des jetons de l'époque d'avant.
+// recréé n'a pas à hériter des jetons de l'époque d'avant. Chaque jeton a sa
+// ligne d'audit, comme à Revoke, puis une ligne dit le total : le journal
+// montre ce que chacun a fait et que tous sont partis d'un coup.
 func (s *Service) RevokeAll(ctx context.Context) (int, error) {
 	revoked, err := s.store.DeleteAllAPITokens(ctx, s.now())
 	if err != nil {
 		return 0, err
 	}
-	s.logger.Warn("api tokens revoked", "api_tokens", revoked)
+	s.logger.Warn("api tokens revoked", "api_tokens", len(revoked))
+	for _, token := range revoked {
+		s.auditor.Record(ctx, audit.Event{
+			Action: audit.APITokenRevoke, ObjectID: token.ID, ObjectName: token.Name,
+			Details: audit.Details{"bulk": "true"},
+		})
+	}
 	s.auditor.Record(ctx, audit.Event{
 		Action:  audit.APITokenRevoke,
-		Details: audit.Details{"all": "true", "api_tokens": strconv.Itoa(revoked)},
+		Details: audit.Details{"all": "true", "api_tokens": strconv.Itoa(len(revoked))},
 	})
-	return revoked, nil
+	return len(revoked), nil
 }
 
 // Verify accepte un jeton vivant et note son usage, au plus une fois par

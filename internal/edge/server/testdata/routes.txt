@@ -198,7 +198,7 @@ POST /api/verb-requests/{id}/actions/reject
 GET /api/settings/api-tokens
 POST /api/settings/api-tokens
 PUT /api/settings/api-tokens/{id}/reach
-DELETE /api/settings/api-tokens
+POST /api/settings/api-tokens/revoke-all
 DELETE /api/settings/api-tokens/{id}
 POST /api/settings/api-tokens/{id}/actions/resume-requests
 GET /api/settings/mcp
@@ -228,6 +228,7 @@ GET /api/audit/forwarding
 GET /api/actions
 GET /api/actions/{id}
 GET /api/agents/server-key
+GET /api/agents/activity
 GET /api/backups
 GET /api/backups/overview
 GET /api/backups/runs

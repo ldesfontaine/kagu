@@ -266,7 +266,8 @@ func TestR_A4_19(t *testing.T) {
 		server := newTestServer(t)
 		creating := []string{}
 		for _, route := range server.routes() {
-			if route.method == http.MethodPost && strings.Contains(route.pattern, "api-tokens") && !strings.Contains(route.pattern, "{") {
+			if route.method == http.MethodPost && strings.Contains(route.pattern, "api-tokens") && !strings.Contains(route.pattern, "{") &&
+				!strings.HasSuffix(route.pattern, "/revoke-all") {
 				creating = append(creating, route.method+" "+route.pattern)
 			}
 		}
