@@ -162,7 +162,7 @@ export async function resumeAPITokenRequests(id: string): Promise<void> {
 
 // Révoque tous les jetons d'un coup ; rend leur nombre.
 export async function revokeAllAPITokens(): Promise<{ revoked: number }> {
-  return api.send<{ revoked: number }>(route("DELETE /api/settings/api-tokens"));
+  return api.send<{ revoked: number }>(route("POST /api/settings/api-tokens/revoke-all"));
 }
 
 // Remplace la portée du jeton : ce que la requête ne dit pas redevient « toutes ».

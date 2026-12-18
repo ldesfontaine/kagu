@@ -687,6 +687,13 @@
       "box": false
     },
     {
+      "id": "agents.activity.read",
+      "route": "GET /api/agents/activity",
+      "level": 0,
+      "token": false,
+      "box": false
+    },
+    {
       "id": "settings.mcp.read",
       "route": "GET /api/settings/mcp",
       "level": 0,
@@ -1445,7 +1452,7 @@
     },
     {
       "id": "api_token.revoke_all",
-      "route": "DELETE /api/settings/api-tokens",
+      "route": "POST /api/settings/api-tokens/revoke-all",
       "reverse": "",
       "level": 3,
       "token": false,

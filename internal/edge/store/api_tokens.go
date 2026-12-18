@@ -277,15 +277,24 @@ func (db *DB) DeleteAPIToken(ctx context.Context, id string) error {
 	return notFoundIfNoRow(result, apitoken.ErrNotFound)
 }
 
-// DeleteAllAPITokens efface tout jeton vivant et dit combien. Un jeton déjà
-// échu ne compte pas : il ne servait plus.
-func (db *DB) DeleteAllAPITokens(ctx context.Context, now time.Time) (int, error) {
-	var revoked int
+// DeleteAllAPITokens efface tout jeton et rend ceux qui étaient vivants. Un
+// jeton déjà échu n'y figure pas : il ne servait plus. Ses demandes en attente
+// partent avec lui (ON DELETE CASCADE, migration 043).
+func (db *DB) DeleteAllAPITokens(ctx context.Context, now time.Time) ([]apitoken.Revoked, error) {
+	var revoked []apitoken.Revoked
 	err := db.inTx(ctx, "delete api tokens", func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM api_tokens WHERE expires_at > ?`, now.Unix()).Scan(&revoked)
+		rows, err := tx.QueryContext(ctx,
+			`SELECT id, name FROM api_tokens WHERE expires_at > ? ORDER BY created_at, id`, now.Unix())
 		if err != nil {
-			return fmt.Errorf("count api tokens: %w", err)
+			return fmt.Errorf("list api tokens: %w", err)
+		}
+		revoked, err = collect(rows, func(row scanner) (apitoken.Revoked, error) {
+			var token apitoken.Revoked
+			err := row.Scan(&token.ID, &token.Name)
+			return token, err
+		})
+		if err != nil {
+			return fmt.Errorf("read api tokens: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM api_tokens`); err != nil {
 			return fmt.Errorf("delete api tokens: %w", err)
@@ -293,7 +302,7 @@ func (db *DB) DeleteAllAPITokens(ctx context.Context, now time.Time) (int, error
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	return revoked, nil
 }

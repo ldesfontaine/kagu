@@ -82,6 +82,8 @@ func (db *DB) ListAuditEvents(ctx context.Context, query audit.Query) ([]audit.E
 		  AND (? = '' OR object_kind = ?)
 		  AND (? = '' OR object_id = ?)
 		  AND (? = '' OR actor_kind = ?)
+		  AND (? = '' OR actor_name = ?)
+		  AND (? = '' OR action <> ?)
 		  AND (? = '' OR instr(lower(COALESCE(actor_label, '')), lower(?)) > 0
 		       OR instr(lower(actor_name), lower(?)) > 0
 		       OR instr(lower(COALESCE(json_extract(details, '$.on_behalf_of'), '')), lower(?)) > 0)
@@ -91,6 +93,8 @@ func (db *DB) ListAuditEvents(ctx context.Context, query audit.Query) ([]audit.E
 		string(query.ObjectKind), string(query.ObjectKind),
 		query.ObjectID, query.ObjectID,
 		string(query.ActorKind), string(query.ActorKind),
+		query.ActorName, query.ActorName,
+		string(query.Except), string(query.Except),
 		query.Actor, query.Actor, query.Actor, query.Actor,
 		query.Limit)
 	if err != nil {

@@ -8122,7 +8122,7 @@ Une entrée de la barre (`/agents-ia`), cinq blocs dans cet ordre :
 | --- | --- | --- |
 | Demandes | `GET /api/verb-requests` (`VerbRequestsCard`) | Masqué sans demande ; la pastille de l'entrée lit `verb_requests.pending` de `GET /api/counts` |
 | Jetons | `GET /api/settings/api-tokens` | Usage (agent IA, intégration continue) affiché et filtré ; sans jeton d'agent IA, s'ouvre sur « Brancher un agent IA » |
-| Activité | Rien encore | Rempli par T11-18 |
+| Activité | `GET /api/agents/activity?token=&before=` | Voir « L'activité des jetons (T11-18) » ; colonne et filtre « Jeton » à partir de deux jetons (R-OBJ-10) |
 | Point MCP | `GET /api/settings/mcp` | T11-21 y met l'adresse `/mcp` du serveur |
 | Gestes | `GET /api/gestures` | La table du serveur, filtrée par niveau et par objet ; le front n'en tient aucune liste (R-G2-5) |
 
@@ -8132,6 +8132,14 @@ Une entrée de la barre (`/agents-ia`), cinq blocs dans cet ordre :
 - **« Copier la référence »** copie `nom (identifiant)` ; un nom qui n'est pas un nom court (un service pris en main, nommé par la machine) cède la place à l'identifiant seul (`Service.AgentReference`).
 
 Coût : un jeton ne voit ni les demandes ni les adresses en défaut de la liste « à traiter », et la liste des verbes cochés d'avance est nommée dans le code (`internal/gesture/verb/connect.go`) : un verbe de service ajouté plus tard n'entre pas dans le jeton par défaut sans qu'une personne l'y coche.
+
+### L'activité des jetons (T11-18)
+
+- **Lue dans l'audit, rien d'autre** : `GET /api/agents/activity` (niveau 0, fermée aux jetons : R-G2-4) rend les lignes dont l'acteur est un jeton (`actor_kind = api`), les plus récentes d'abord, 50 par page (`next_before`). Les lectures comptées (`api_token.read`) en sont écartées : ni geste, ni demande, ni refus. `?token=` garde un seul jeton, par son identifiant ; un jeton révoqué garde son histoire (le nom est recopié dans la ligne). Calcul : `internal/view/activity`.
+- **Le dossier de l'objet touché** (R-G2-7) : une ligne porte `diagnosis` (le dossier G1, `attention.DiagnosisAddress`, la même définition que la liste « à traiter ») et `screen` (la fiche où l'écran le montre) quand l'objet est une machine ou un service : objet de la ligne, machine d'un refus de portée, ou cible du verbe d'une demande. Les autres lignes n'ont ni l'un ni l'autre.
+- **« Tout révoquer »** : `POST /api/settings/api-tokens/revoke-all` (niveau 3) ou `kagu admin tokens revoke-all` par la socket. Une transaction efface les jetons ; leurs demandes en attente partent avec eux (`ON DELETE CASCADE`). **Une ligne d'audit `api_token.revoke` par jeton vivant** (`bulk=true`, nom recopié), puis une ligne de total (`all=true`, `api_tokens=n`). La même fonction (`RevokeAll`) sert à l'activation de l'accès (`api_tokens_revoked`).
+
+Coût : le journal gagne une ligne par jeton à chaque « Tout révoquer » ; l'activité filtre sur l'acteur, sans index dédié, et lit les 50 lignes demandées dans le journal entier.
 
 ### Le jeton
 
@@ -8173,7 +8181,7 @@ Coût : un jeton ne voit ni les demandes ni les adresses en défaut de la liste 
    passe, `admin reset-password` ou `admin auth-mode` ne révoque rien : le
    changement de l'écran **propose** de les révoquer (la réponse dit combien
    vivent), il ne le fait pas d'office. « Tout révoquer », en haut de la liste
-   des jetons (`DELETE /api/settings/api-tokens`, `{revoked: n}`, geste
+   des jetons (`POST /api/settings/api-tokens/revoke-all`, `{revoked: n}`, geste
    `api_token.revoke_all` fermé aux jetons), et `sudo kagu admin tokens
    revoke-all` (« Le canal local de root ») les révoquent tous : c'est la même
    route de service, `revokeAllAPITokens`.

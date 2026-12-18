@@ -134,8 +134,8 @@ func TestAPITokens_DeleteAllCountsOnlyTheLiveOnes(t *testing.T) {
 		}
 	}
 	revoked, err := db.DeleteAllAPITokens(ctx, now)
-	if err != nil || revoked != 1 {
-		t.Fatalf("revoked %d, %v", revoked, err)
+	if err != nil || len(revoked) != 1 || revoked[0].ID != "live" {
+		t.Fatalf("revoked %+v, %v", revoked, err)
 	}
 	if listed, _ := db.ListAPITokens(ctx); len(listed) != 0 {
 		t.Fatalf("left: %+v", listed)

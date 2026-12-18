@@ -143,7 +143,7 @@ const (
 	machineScreen  = "/machines/"
 	// Le dossier d'une machine (G1) : GET /api/machines/{id}/diagnosis.
 	machineDiagnosisPrefix = "/api/machines/"
-	machineDiagnosisSuffix = "/diagnosis"
+	diagnosisSuffix        = "/diagnosis"
 	// Le dossier d'un service (G1) : GET /api/services/{id}/diagnosis.
 	serviceDiagnosisPrefix = "/api/services/"
 	// La fiche d'un service ; son onglet « Adresses » (…/adresses) n'existe que
@@ -153,6 +153,37 @@ const (
 	serviceAddressesPart = "/adresses"
 	serviceVariablesPart = "/variables"
 )
+
+// DiagnosisAddress est l'adresse du dossier de diagnostic (G1) d'une machine
+// ou d'un service ; vide pour tout autre objet et sans objet. La liste « à
+// traiter » et l'activité des jetons y mènent par cette seule définition.
+func DiagnosisAddress(objectType, id string) string {
+	if id == "" {
+		return ""
+	}
+	switch objectType {
+	case ObjectMachine:
+		return machineDiagnosisPrefix + id + diagnosisSuffix
+	case ObjectService:
+		return serviceDiagnosisPrefix + id + diagnosisSuffix
+	}
+	return ""
+}
+
+// ScreenOf est la fiche d'une machine ou d'un service, où se lit son dossier ;
+// vide pour tout autre objet et sans objet.
+func ScreenOf(objectType, id string) string {
+	if id == "" {
+		return ""
+	}
+	switch objectType {
+	case ObjectMachine:
+		return machineScreen + id
+	case ObjectService:
+		return serviceScreen + id
+	}
+	return ""
+}
 
 // Ce que List lit, chacun chez son composant.
 type (
@@ -277,7 +308,7 @@ func offlineMachines(ctx context.Context, source Machines) ([]Line, error) {
 			Object:    Object{Type: ObjectMachine, ID: status.ID, Name: status.Name},
 			Since:     silentSince(status.Machine),
 			Screen:    machineScreen + status.ID,
-			Diagnosis: machineDiagnosisPrefix + status.ID + machineDiagnosisSuffix,
+			Diagnosis: DiagnosisAddress(ObjectMachine, status.ID),
 		})
 	}
 	return lines, nil
@@ -340,12 +371,11 @@ func troubledServices(ctx context.Context, sources Sources, services []directory
 			continue
 		}
 		lines[kind] = append(lines[kind], Line{
-			Kind:   kind,
-			Object: Object{Type: ObjectService, ID: service.ID, Name: service.Name},
-			Since:  service.UpdatedAt,
-			Screen: serviceScreen + service.ID,
-			// Le même suffixe : un seul nom pour le dossier.
-			Diagnosis: serviceDiagnosisPrefix + service.ID + machineDiagnosisSuffix,
+			Kind:      kind,
+			Object:    Object{Type: ObjectService, ID: service.ID, Name: service.Name},
+			Since:     service.UpdatedAt,
+			Screen:    serviceScreen + service.ID,
+			Diagnosis: DiagnosisAddress(ObjectService, service.ID),
 		})
 	}
 	return lines, nil

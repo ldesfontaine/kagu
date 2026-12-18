@@ -34,7 +34,7 @@ export function AgentsPage() {
         </SettingsSection>
       )}
       <Failure error={tokens.error} />
-      <ActivityBlock />
+      <ActivityBlock tokens={tokens.data?.tokens ?? []} />
       {check.data !== null && <McpBlock check={check.data} reload={check.reload} />}
       <Failure error={check.error} />
       {gestures.data !== null && <GesturesBlock gestures={gestures.data.gestures} />}

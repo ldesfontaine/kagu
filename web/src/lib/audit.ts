@@ -16,6 +16,10 @@ export function actionLabel(t: Translate, event: Pick<AuditEvent, "action" | "de
     const revoked = event.details.api_tokens ?? "0";
     return revoked === "0" ? t("audit.verb_revoke_none") : t("audit.verb_revoke_all", revoked);
   }
+  // La ligne d'un jeton parti avec tous les autres (« Tout révoquer »).
+  if (event.action === "api_token.revoke" && event.details.bulk === "true") {
+    return t("audit.verb_revoke_bulk");
+  }
   // Un déploiement qui pose des variables les nomme (D3 §5) : le serveur n'a
   // gardé que les noms (env_set), jamais une valeur.
   const setNames = event.details.env_set;

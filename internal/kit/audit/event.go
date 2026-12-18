@@ -463,6 +463,12 @@ type Query struct {
 	// jeton (actor_label), l'identifiant (actor_name) ou « pour qui »
 	// (on_behalf_of) ; vide : tous.
 	Actor string
+	// ActorName ne garde que cet identifiant d'acteur, à l'identique (le
+	// jeton d'un filtre d'activité) ; vide : tous.
+	ActorName string
+	// Except écarte cette action (les lectures comptées, que l'activité des
+	// jetons ne montre pas) ; vide : aucune.
+	Except Action
 }
 
 // isForbiddenDetail dit si un nom de détail porte un secret. Un nom qui finit
