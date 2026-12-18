@@ -40,6 +40,6 @@ test("l'installation garde les secrets remplis pour le service créé", () => {
 
 test("« Déployer » envoie les valeurs gardées, et les oublie une fois l'ordre parti", () => {
   const text = readFileSync(join(source, "components/DeployCard.tsx"), "utf8");
-  expect(text).toContain("deployService(plan.service_id, plan.deployed, held, label, withoutBackup)");
+  expect(text).toContain("deployService(plan.service_id, plan.deployed, valuesToSend(held, typed), label, withoutBackup)");
   expect(text).toContain("forgetSecrets(plan.service_id)");
 });

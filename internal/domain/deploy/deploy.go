@@ -152,6 +152,10 @@ type Plan struct {
 	DecisionAwaits bool
 	// Les gestes que la vie du service permet (lifeGestures).
 	Gestures []Gesture
+	// Les noms des variables saisies, obligatoires, que la machine n'a pas :
+	// le déploiement est refusé tant qu'il n'en pose pas la valeur
+	// (MissingVariablesOf, la même règle que le refus).
+	MissingVariables []string
 	// Ce que la sauvegarde d'avant fera (R-SAUV-7, restic.BeforeDeploy) ;
 	// zéro sans sauvegarde branchée.
 	BackupBefore restic.BeforeDeploy

@@ -370,3 +370,42 @@ func TestR_D3_8_ADeployThatLacksATypedRequiredVariableIsRefusedBeforeSending(t *
 		t.Errorf("a refused redeploy sent %d orders", got-before)
 	}
 }
+
+// R-D6-14, E08-01 : le plan d'un déploiement nomme les variables saisies,
+// obligatoires, que la machine n'a pas : la fenêtre « Déployer » en demande la
+// valeur. C'est la liste du refus (MissingVariablesOf), jamais une valeur ;
+// une tirée ou une facultative n'y est pas ; posée, elle en sort.
+func TestR_D6_14_TheDeployPlanNamesTheTypedValuesTheMachineLacks(t *testing.T) {
+	b := newVariablesBench(t)
+	service := b.createMailService(t, "mail-plan")
+	b.declareVariables(t, service.ID, typedSecret("SMTP_PASSWORD", true), typedSecret("SMTP_HINT", false), generatedSecret("SESSION_KEY"))
+	planPath := "/api/directory/services/" + service.ID + "/deploy-plan"
+	missing := func() []string {
+		got := callAPI(b.Server, http.MethodGet, planPath, nil)
+		if got.Code != http.StatusOK {
+			t.Fatalf("plan: %d %s", got.Code, got.Body.String())
+		}
+		var plan struct {
+			Missing []string `json:"missing_variables"`
+		}
+		decodeAPI(t, got, &plan)
+		return plan.Missing
+	}
+
+	if got := missing(); !slices.Equal(got, []string{"SMTP_PASSWORD"}) {
+		t.Fatalf("missing_variables %v, want only the required typed one", got)
+	}
+	refused := callAPI(b.Server, http.MethodPost, "/api/directory/services/"+service.ID+"/actions/deploy", map[string]any{})
+	var refusal struct {
+		Variables []string `json:"variables"`
+	}
+	decodeAPI(t, refused, &refusal)
+	if !slices.Equal(missing(), refusal.Variables) {
+		t.Errorf("the plan says %v, the refusal %v: one rule, one list", missing(), refusal.Variables)
+	}
+
+	b.reportEnvNames(t, service.ID, "SMTP_PASSWORD")
+	if got := missing(); len(got) != 0 {
+		t.Errorf("missing_variables %v once the machine has the value, want none", got)
+	}
+}

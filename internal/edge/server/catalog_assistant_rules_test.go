@@ -792,3 +792,34 @@ func TestR_D6_4_CatalogInstallNeverTakesAnImportSetAside(t *testing.T) {
 	}
 	requireFromOfficial("by a token", byToken)
 }
+
+// R-D6-6, E08-01 : un modèle dont l'env cite ${address} le dit à l'assistant,
+// pour que l'écran prévienne avant « Installer » qu'il ne se déploie pas sans
+// adresse. L'adresse proposée vient du domaine de base ; un modèle qui ne la
+// cite pas ne la déclare jamais requise.
+func TestR_D6_6_TheFormSaysWhenTheModelCitesTheAddressAndThereIsNone(t *testing.T) {
+	citing := assistantModel{
+		Name: "citing", Version: 1, Title: "Citing", Category: "security", Nature: "application",
+		Fragment: `service:
+  units:
+    - { name: app, image: docker.io/vaultwarden/server, version: "1.32.7", digest: "sha256:` + hex64("e") + `", expose: ["80"], env: { DOMAIN: "https://${address}" } }
+`,
+	}
+	ts := newAssistantBench(t)
+	ts.seedAssistantModel(t, citing)
+	ts.seedAssistantModel(t, wordpressModel())
+
+	withoutDomain := ts.assistantForm(t, "citing", url.Values{"machine": {remoteID}})
+	if !withoutDomain.Address.Required || withoutDomain.Address.Value != "" {
+		t.Errorf("address %+v: the model cites it and the machine proposes none", withoutDomain.Address)
+	}
+	if plain := ts.assistantForm(t, "wordpress", url.Values{"machine": {remoteID}}); plain.Address.Required {
+		t.Errorf("address %+v: wordpress cites no address", plain.Address)
+	}
+
+	ts.setBaseDomain(t, remoteID, "example.org")
+	withDomain := ts.assistantForm(t, "citing", url.Values{"machine": {remoteID}})
+	if !withDomain.Address.Required || withDomain.Address.Value == "" {
+		t.Errorf("address %+v: with a base domain the address is proposed", withDomain.Address)
+	}
+}

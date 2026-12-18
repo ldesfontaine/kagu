@@ -932,6 +932,9 @@ export interface DeployPlan {
   // Les autres services déclarés qui partagent le projet Compose : tant qu'il
   // y en a, le serveur refuse de déployer (le fichier écrit les retirerait).
   shared_with: string[];
+  // Les variables saisies, obligatoires, que la machine n'a pas : le serveur
+  // refuserait le déploiement sans leur valeur.
+  missing_variables: string[];
   // L'état du service tel que le serveur le rend : « in_progress » quand un
   // geste tient son verrou (le serveur refuserait un second) ; vide quand
   // rien ne dit l'état.

@@ -48,6 +48,9 @@ type deployPlanJSON struct {
 	// Les noms des autres services déclarés qui partagent le projet Compose :
 	// tant qu'il y en a, déployer est refusé (deploy.project_shared).
 	SharedWith []string `json:"shared_with"`
+	// Les variables saisies, obligatoires, que la machine n'a pas : la fenêtre
+	// « Déployer » en demande la valeur (deploy.variable_missing sinon).
+	MissingVariables []string `json:"missing_variables"`
 	// L'état du service tel que l'annuaire le rend ; « in_progress » quand un
 	// geste tient son verrou : la fiche grise « Redéployer » d'après lui. Vide
 	// quand rien ne dit l'état.
@@ -140,7 +143,7 @@ func deployPlanToJSON(ctx context.Context, plan deploy.Plan, shown map[int]strin
 	out := deployPlanJSON{
 		ServiceID: plan.Service.ID, MachineID: plan.Service.MachineID, MachineName: plan.MachineName,
 		RootDir: plan.RootDir, Path: plan.Path, Deployed: plan.Deployed, Right: string(plan.Right),
-		RightReason: plan.RightReason, Compose: plan.Compose, DataDirs: orEmpty(plan.DataDirs), SharedWith: orEmpty(plan.SharedWith),
+		RightReason: plan.RightReason, Compose: plan.Compose, DataDirs: orEmpty(plan.DataDirs), SharedWith: orEmpty(plan.SharedWith), MissingVariables: orEmpty(plan.MissingVariables),
 		DefaultLabel: deploy.MainUnitTag(plan.Service.Definition(), plan.AddressUnit),
 	}
 	out.RollbackCapable = plan.CanRollBack

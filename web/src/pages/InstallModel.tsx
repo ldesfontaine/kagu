@@ -87,7 +87,7 @@ function installStep(t: Translate, form: Assistant, values: InstallValues, chang
   };
 }
 
-function InstallFields({ t, form, values, change }: { t: Translate; form: Assistant; values: InstallValues; change: (patch: Partial<InstallValues>) => void }) {
+export function InstallFields({ t, form, values, change }: { t: Translate; form: Assistant; values: InstallValues; change: (patch: Partial<InstallValues>) => void }) {
   const machines = useMachines();
   const offered = machines.data?.machines.filter((machine) => form.more.machines.some((candidate) => candidate.id === machine.id)) ?? [];
   const verdictOf = (id: string): AssistantMachine | undefined => form.more.machines.find((candidate) => candidate.id === id);
@@ -134,6 +134,7 @@ function InstallFields({ t, form, values, change }: { t: Translate; form: Assist
       <Field label={t("catalog.field_address")} htmlFor="install-address">
         <Input id="install-address" mono value={shown(values.address, form.address.value)} onChange={(event) => change({ address: event.target.value })} autoComplete="off" />
       </Field>
+      {form.address.required && shown(values.address, form.address.value).trim() === "" && <Note tone="warn">{t("catalog.address_needed")}</Note>}
       {form.address.value !== "" && <Checkbox label={t("catalog.no_index")} checked={form.address.no_index} disabled onChange={() => undefined} />}
       <Field label={t("catalog.field_secrets")}>
         <span className="stack gap-8">
