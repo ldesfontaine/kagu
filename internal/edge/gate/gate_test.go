@@ -125,7 +125,9 @@ func (b *bench) askLine(line string) Response {
 		done <- Serve(context.Background(), server, b.options)
 		_ = server.Close()
 	}()
-	if _, err := client.Write([]byte(line)); err != nil {
+	// Une porte qui refuse le pair répond sans lire la ligne puis ferme :
+	// l'écriture peut trouver le bout fermé, la réponse reste à lire.
+	if _, err := client.Write([]byte(line)); err != nil && !errors.Is(err, syscall.EPIPE) {
 		b.t.Fatal(err)
 	}
 	answer, err := bufio.NewReader(client).ReadBytes('\n')
