@@ -98,8 +98,15 @@ func serveTLS(t *testing.T, leaf tls.Certificate) *httptest.Server {
 	return server
 }
 
+// validity couvre l'instant figé des tests et l'heure réelle : la requête
+// HTTPS vérifie la chaîne à l'horloge du système, pas à checkNow. Une fin
+// calée sur checkNow seul a fait expirer ces tests le 18/12/2026.
 func validity() (time.Time, time.Time) {
-	return checkNow.Add(-time.Hour), checkNow.AddDate(0, 0, 90)
+	notAfter := checkNow.AddDate(0, 0, 90)
+	if wallClockEnd := time.Now().AddDate(0, 0, 90); wallClockEnd.After(notAfter) {
+		notAfter = wallClockEnd
+	}
+	return checkNow.Add(-time.Hour), notAfter
 }
 
 // Le chemin heureux : la chaîne est vérifiée à chaque essai, même quand la
