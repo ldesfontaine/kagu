@@ -108,6 +108,9 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2ERefusedPolicy(t, ts)
 	seedE2ESuspendedProbe(t, ts)
 	seedE2EFrozenPage(t, ts)
+	// La migration de l'agent ne sert son bloc que pour une version signée
+	// de la bibliothèque (R-DROIT-10).
+	importMigrationRelease(t, ts)
 }
 
 // seedE2EFrozenPage pose la page « guide » telle que la migration des
