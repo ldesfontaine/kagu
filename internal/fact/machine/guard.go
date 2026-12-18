@@ -1,9 +1,11 @@
 package machine
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/shell"
 )
 
@@ -29,23 +31,44 @@ func GuardInstallLines(source string) []string {
 	}
 }
 
-// ReleaseDownloadLines télécharge le binaire de la version {number} publiée à
-// l'adresse des versions releasesURL (releases_url de la configuration),
-// vérifie sa somme SHA-256 contre SHA256SUMS et le pose dans /tmp/kagu :
-// là où la préparation et la migration le prennent. Un bloc, joué en root ; il
-// s'arrête au premier échec (réseau, 404, somme fausse) sans rien poser.
-// L'architecture est celle de la machine (uname -m). La signature d'une version
-// signée se vérifie à part (installation.md) : ici, la somme.
-func ReleaseDownloadLines(releasesURL, number string) []string {
+// ReleaseDownloadLines pose le binaire de la version {number} publiée à
+// l'adresse des versions releasesURL (releases_url de la configuration) dans
+// brand.FetchedBinary, un dossier à root : le binaire est téléchargé par le
+// compte de l'opérateur, copié en root, et c'est cette copie que le bloc
+// compare à l'empreinte de SHA256SUMS que le serveur a lue dans sa
+// bibliothèque, signature vérifiée (signed). Rien de ce qui est téléchargé
+// n'est exécuté. Le bloc s'arrête au premier échec (réseau, 404, somme
+// fausse) sans rien poser d'autre. Une version signée sans binaire pour une
+// architecture est refusée : release.ErrNoRelease.
+func ReleaseDownloadLines(releasesURL, number string, signed release.Release, root bool) ([]string, error) {
+	digests := make(map[string]string)
+	for _, arch := range []string{"amd64", "arm64"} {
+		digest, listed := signed.Sums[release.BinaryName(arch)]
+		if !listed {
+			return nil, fmt.Errorf("%w: %s has no %s", release.ErrNoRelease, signed.Version, release.BinaryName(arch))
+		}
+		digests[arch] = digest
+	}
 	binary := brand.ReleaseBinaryPrefix + "$arch"
 	return []string{
 		"(cd \"$(mktemp -d)\" &&",
 		"base=" + shell.Quote(strings.TrimRight(releasesURL, "/")+"/"+number) + " &&",
 		`arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') &&`,
-		`curl -fLO "$base/` + binary + `" -fLO "$base/` + brand.ReleaseSumsFile + `" &&`,
-		"sha256sum -c --ignore-missing " + brand.ReleaseSumsFile + " &&",
-		`install -m 0755 "` + binary + `" /tmp/` + brand.Command + ")",
+		`curl -fsSL --proto-redir '=https' -O "$base/` + binary + `" &&`,
+		privilege(root) + "install -d -m 0755 -o root -g root " + brand.MigrationDir + " &&",
+		privilege(root) + `install -m 0755 -o root -g root "` + binary + `" ` + brand.FetchedBinary + " &&",
+		"case $arch in amd64) digest=" + digests["amd64"] + " ;; arm64) digest=" + digests["arm64"] + " ;; *) false ;; esac &&",
+		`echo "$digest  ` + brand.FetchedBinary + `" | sha256sum -c -)`,
+	}, nil
+}
+
+// privilege est ce qui précède une commande de root : sudo, ou rien quand
+// l'opérateur l'est déjà.
+func privilege(root bool) string {
+	if root {
+		return ""
 	}
+	return "sudo "
 }
 
 // GuardMigrationLines sont les lignes qu'un opérateur colle sur une machine dont
@@ -56,9 +79,9 @@ func ReleaseDownloadLines(releasesURL, number string) []string {
 // root : l'opérateur est root (su -), sans sudo, comme sur un hôte Proxmox ;
 // le compte de l'agent se prend alors par runuser. Sinon, sudo.
 func GuardMigrationLines(source, number string, root bool) []string {
-	privileged, asAccount := "sudo ", "sudo -u "+brand.AgentAccount+" "
+	privileged, asAccount := privilege(root), "sudo -u "+brand.AgentAccount+" "
 	if root {
-		privileged, asAccount = "", "runuser -u "+brand.AgentAccount+" -- "
+		asAccount = "runuser -u " + brand.AgentAccount + " -- "
 	}
 	binDir := brand.AgentStateDir + "/" + brand.AgentBinDir
 	binaryName := brand.AgentBinaryPrefix + number
@@ -81,10 +104,24 @@ func GuardMigrationLines(source, number string, root bool) []string {
 }
 
 // GuardMigrationText est la migration en un bloc à copier : le téléchargement
-// vérifié du binaire à l'adresse des versions, puis GuardMigrationLines. Rien
-// n'est supposé déjà copié.
-func GuardMigrationText(releasesURL, number string, root bool) string {
-	source := "/tmp/" + brand.Command
-	lines := append(ReleaseDownloadLines(releasesURL, number), GuardMigrationLines(source, number, root)...)
-	return strings.Join(lines, "\n")
+// vérifié du binaire à l'adresse des versions (ReleaseDownloadLines, contre les
+// sommes signées), puis GuardMigrationLines. Rien n'est supposé déjà copié.
+// Chaque ligne tient à la précédente par « && » : collé d'un coup, le bloc
+// s'arrête à la première qui échoue, et un binaire qui n'est pas celui de
+// l'empreinte n'arrête même pas l'agent.
+func GuardMigrationText(releasesURL, number string, signed release.Release, root bool) (string, error) {
+	download, err := ReleaseDownloadLines(releasesURL, number, signed, root)
+	if err != nil {
+		return "", err
+	}
+	lines := append(download, GuardMigrationLines(brand.FetchedBinary, number, root)...)
+	var block strings.Builder
+	for i, line := range lines {
+		block.WriteString(line)
+		if i < len(lines)-1 && !strings.HasSuffix(line, " &&") {
+			block.WriteString(" &&")
+		}
+		block.WriteString("\n")
+	}
+	return strings.TrimSuffix(block.String(), "\n"), nil
 }

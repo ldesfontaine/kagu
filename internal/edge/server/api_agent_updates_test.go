@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -15,7 +16,11 @@ import (
 
 	"github.com/ldesfontaine/kagu/internal/edge/server/servertest"
 	"github.com/ldesfontaine/kagu/internal/kit/audit"
+	"github.com/ldesfontaine/kagu/internal/kit/brand"
 	"github.com/ldesfontaine/kagu/internal/kit/goldentest"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
+	"github.com/ldesfontaine/kagu/internal/kit/release/releasetest"
+	"github.com/ldesfontaine/kagu/internal/kit/version"
 	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
@@ -123,6 +128,7 @@ func TestAgentUpdates_SayWhatAnOlderAgentMissesAndANewerImport(t *testing.T) {
 
 func TestAgentUpdates_TheMigrationLinesComeFromTheInterface(t *testing.T) {
 	server := newTestServer(t)
+	importMigrationRelease(t, server)
 	got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
 	if got.Code != http.StatusOK {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
@@ -414,5 +420,101 @@ func TestRollbackRoute_ASuccessfulManualRollbackIsConfirmedByTheAgentReport(t *t
 	var body agentwire.OrderBody
 	if err := json.Unmarshal(signed.Body, &body); err != nil || body.Kind != agentwire.KindAgentRollback || body.RunID != sent.ID {
 		t.Fatalf("order %+v %v", body, err)
+	}
+}
+
+// importMigrationRelease branche sur le serveur une bibliothèque qui a la
+// version de ce binaire, signée par une clé tirée ici ; rend la version
+// telle que la signature la dit, et le dossier de l'import dans l'état.
+func importMigrationRelease(t *testing.T, server *testServer) release.Release {
+	t.Helper()
+	public, private, err := release.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.releases = release.NewLibrary(server.state, release.Keys{Current: public})
+	number := version.Number()
+	dir := releasetest.Write(t, private, number, releasetest.Binaries(number, "amd64", "arm64"))
+	if _, _, err := server.releases.Import(dir); err != nil {
+		t.Fatal(err)
+	}
+	current, err := release.ParseVersion(number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := server.releases.Signed(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
+}
+
+// R-DROIT-10 : les empreintes du bloc de migration sont celles que la
+// bibliothèque relit, signature vérifiée, au moment de servir : à l'octet
+// près. Une version absente, ou des sommes changées après l'import, ne donnent
+// aucun bloc.
+func TestR_DROIT_10_TheMigrationDigestComesFromTheSignedLibrary(t *testing.T) {
+	var reply agentMigrationJSON
+	t.Run("the signed digests", func(t *testing.T) {
+		server := newTestServer(t)
+		signed := importMigrationRelease(t, server)
+		got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
+		if got.Code != http.StatusOK {
+			t.Fatalf("%d %s", got.Code, got.Body.String())
+		}
+		decodeAPI(t, got, &reply)
+		for _, text := range []string{reply.Commands, reply.RootCommands} {
+			for _, arch := range []string{"amd64", "arm64"} {
+				want := arch + ") digest=" + signed.Sums[release.BinaryName(arch)] + " ;;"
+				if !strings.Contains(text, want) {
+					t.Errorf("the block lacks %q:\n%s", want, text)
+				}
+			}
+		}
+	})
+
+	t.Run("no library", func(t *testing.T) {
+		server := newTestServer(t)
+		server.releases = nil
+		assertNoMigrationBlock(t, callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil))
+	})
+
+	t.Run("the version is absent", func(t *testing.T) {
+		server := newTestServer(t)
+		public, _, err := release.GenerateKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.releases = release.NewLibrary(server.state, release.Keys{Current: public})
+		got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
+		if got.Code != http.StatusNotFound {
+			t.Fatalf("%d %s", got.Code, got.Body.String())
+		}
+		assertNoMigrationBlock(t, got)
+	})
+
+	t.Run("the sums changed after the import", func(t *testing.T) {
+		server := newTestServer(t)
+		importMigrationRelease(t, server)
+		sums := "releases/" + version.Number() + "/" + brand.ReleaseSumsFile
+		content, err := server.state.ReadFile(sums)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := server.state.WriteFile(sums, append(content, content...), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
+		if got.Code == http.StatusOK {
+			t.Fatalf("a block was served from changed sums: %s", got.Body.String())
+		}
+		assertNoMigrationBlock(t, got)
+	})
+}
+
+func assertNoMigrationBlock(t *testing.T, got *httptest.ResponseRecorder) {
+	t.Helper()
+	if got.Code == http.StatusOK || strings.Contains(got.Body.String(), "commands") || strings.Contains(got.Body.String(), "digest=") {
+		t.Fatalf("a block came with the refusal: %d %s", got.Code, got.Body.String())
 	}
 }

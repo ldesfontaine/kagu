@@ -2118,28 +2118,36 @@ root qui a `sudo`. Prérequis : l'unité est celle de ce dépôt, avec son
 l'état](#déplacer-létat-de-lagent-installé-avant-le-22-octobre-2026) sinon).
 
 La fiche de la machine (onglet Agent) donne ce bloc à coller, **téléchargement
-et vérification de la somme SHA-256 du binaire compris** : rien n'est à copier
-d'avance. Elle le propose **en root, sans `sudo`** quand la machine est un hôte
-Proxmox VE (Debian sans `sudo`) ; l'autre
-variante, avec `sudo`, reste au choix. Les lignes, avec `sudo` (en root, retirez
-`sudo` et remplacez `sudo -u kagu-agent` par `runuser -u kagu-agent --`) :
+et vérification du binaire compris**. Le serveur y écrit l'empreinte du
+binaire de chaque architecture, lue dans `SHA256SUMS` de sa bibliothèque,
+signature vérifiée au moment où il sert le bloc (version non importée : pas de
+bloc). Sur la machine, le binaire est téléchargé par votre compte, copié par
+root dans `/run/kagu-migration` (un dossier à root), et **cette copie** est
+comparée à l'empreinte ; aucun fichier téléchargé n'est exécuté. Les lignes se
+tiennent par `&&` : au premier échec, le bloc s'arrête, avant l'arrêt de
+l'agent. Elle le propose **en root, sans `sudo`** quand la machine est un hôte
+Proxmox VE (Debian sans `sudo`) ; l'autre variante, avec `sudo`, reste au
+choix. Les lignes, avec `sudo` (en root, retirez `sudo` et remplacez
+`sudo -u kagu-agent` par `runuser -u kagu-agent --`) :
 
 ```sh
-# Sur la machine : le binaire de cette version, vérifié, dans /tmp/kagu
+# Sur la machine : le binaire de cette version, vérifié, dans /run/kagu-migration
 (cd "$(mktemp -d)" &&
 base=https://github.com/ldesfontaine/kagu/releases/download/v0.6.0 &&
 arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') &&
-curl -fLO "$base/kagu-linux-$arch" -fLO "$base/SHA256SUMS" &&
-sha256sum -c --ignore-missing SHA256SUMS &&
-install -m 0755 "kagu-linux-$arch" /tmp/kagu)
-sudo systemctl stop kagu-agent.service
-sudo install -d -m 0755 -o root -g root /usr/local/lib/kagu-agent
-sudo install -m 0755 -o root -g root /tmp/kagu /usr/local/lib/kagu-agent/kagu-guard
-sudo -u kagu-agent install -m 0755 /tmp/kagu /var/lib/kagu-agent/bin/kagu-v0.0.1
-sudo -u kagu-agent ln -sfn kagu-v0.0.1 /var/lib/kagu-agent/bin/current
-sudo sed -i 's|^ExecStart=/var/lib/kagu-agent/bin/current |ExecStart=/usr/local/lib/kagu-agent/kagu-guard guard -state /var/lib/kagu-agent |' /etc/systemd/system/kagu-agent.service
-systemctl cat kagu-agent.service | grep '^ExecStart='
-sudo systemctl daemon-reload
+curl -fsSL --proto-redir '=https' -O "$base/kagu-linux-$arch" &&
+sudo install -d -m 0755 -o root -g root /run/kagu-migration &&
+sudo install -m 0755 -o root -g root "kagu-linux-$arch" /run/kagu-migration/kagu &&
+case $arch in amd64) digest=<empreinte amd64 de SHA256SUMS> ;; arm64) digest=<empreinte arm64 de SHA256SUMS> ;; *) false ;; esac &&
+echo "$digest  /run/kagu-migration/kagu" | sha256sum -c -) &&
+sudo systemctl stop kagu-agent.service &&
+sudo install -d -m 0755 -o root -g root /usr/local/lib/kagu-agent &&
+sudo install -m 0755 -o root -g root /run/kagu-migration/kagu /usr/local/lib/kagu-agent/kagu-guard &&
+sudo -u kagu-agent install -m 0755 /run/kagu-migration/kagu /var/lib/kagu-agent/bin/kagu-v0.0.1 &&
+sudo -u kagu-agent ln -sfn kagu-v0.0.1 /var/lib/kagu-agent/bin/current &&
+sudo sed -i 's|^ExecStart=/var/lib/kagu-agent/bin/current |ExecStart=/usr/local/lib/kagu-agent/kagu-guard guard -state /var/lib/kagu-agent |' /etc/systemd/system/kagu-agent.service &&
+systemctl cat kagu-agent.service | grep '^ExecStart=' &&
+sudo systemctl daemon-reload &&
 sudo systemctl start kagu-agent.service
 ```
 

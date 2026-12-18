@@ -22,6 +22,8 @@ func TestValues_AreFrozen(t *testing.T) {
 		"SetupLockPath":           {SetupLockPath, "/run/kagu-setup.lock"},
 		"ServerAccount":           {ServerAccount, "kagu"},
 		"InstalledBinary":         {InstalledBinary, "/usr/local/bin/kagu"},
+		"FetchedBinary":           {FetchedBinary, "/run/kagu-migration/kagu"},
+		"MigrationDir":            {MigrationDir, "/run/kagu-migration"},
 		"AgentDatabaseBackupsDir": {AgentDatabaseBackupsDir, "/var/lib/kagu-agent/database-backups"},
 		"AgentStateDir":           {AgentStateDir, "/var/lib/kagu-agent"},
 		"AgentCurrentPath":        {AgentCurrentPath, "/var/lib/kagu-agent/bin/current"},

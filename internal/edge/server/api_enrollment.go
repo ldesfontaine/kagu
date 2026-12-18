@@ -9,6 +9,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/fact/agentpolicy"
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
 	"github.com/ldesfontaine/kagu/internal/kit/step"
 	"github.com/ldesfontaine/kagu/internal/kit/version"
 )
@@ -96,13 +97,33 @@ type agentMigrationJSON struct {
 	RootCommands string `json:"root_commands"`
 }
 
-func (s *Server) getAgentMigration(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) getAgentMigration(w http.ResponseWriter, r *http.Request) {
 	number := version.Number()
-	s.writeAPI(w, http.StatusOK, agentMigrationJSON{
-		Version:      number,
-		Commands:     machine.GuardMigrationText(s.releasesURL, number, false),
-		RootCommands: machine.GuardMigrationText(s.releasesURL, number, true),
-	})
+	if s.releases == nil {
+		s.failed(w, r, release.ErrNoTrustedKey, nil)
+		return
+	}
+	// Les empreintes du bloc sont celles que la bibliothèque relit, signature
+	// vérifiée, au moment de servir : une version absente ou refusée ne donne
+	// aucun bloc.
+	current, err := release.ParseVersion(number)
+	if err != nil {
+		s.apiInternalError(w, r, err)
+		return
+	}
+	signed, err := s.releases.Signed(current)
+	if s.failed(w, r, err, release.ErrNoRelease) {
+		return
+	}
+	commands, err := machine.GuardMigrationText(s.releasesURL, number, signed, false)
+	if s.failed(w, r, err, release.ErrNoRelease) {
+		return
+	}
+	rootCommands, err := machine.GuardMigrationText(s.releasesURL, number, signed, true)
+	if s.failed(w, r, err, release.ErrNoRelease) {
+		return
+	}
+	s.writeAPI(w, http.StatusOK, agentMigrationJSON{Version: number, Commands: commands, RootCommands: rootCommands})
 }
 
 // L'opérateur nomme la machine et choisit le jeu ; le jeton naît et se

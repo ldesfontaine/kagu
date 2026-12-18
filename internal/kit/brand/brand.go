@@ -53,6 +53,11 @@ const (
 	// Le binaire installé, que l'unité du serveur lance et dont setup copie
 	// l'agent de la machine Kagu et son lanceur stable.
 	InstalledBinary = "/usr/local/bin/" + Command
+	// Le dossier à root où la migration d'un agent installé pose sa copie du
+	// binaire avant de la comparer à l'empreinte signée : jamais dans /tmp,
+	// où un compte local peut préparer le fichier d'avance.
+	MigrationDir  = "/run/" + ID + "-migration"
+	FetchedBinary = MigrationDir + "/" + Command
 	// L'état de l'agent (au compte de l'agent, root si on le lui demande,
 	// 0700). Hors de StateDir : sur la machine Kagu, StateDir appartient
 	// au compte du serveur, qui pourrait renommer un dossier dessous et en
