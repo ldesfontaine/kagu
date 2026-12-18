@@ -41,7 +41,7 @@ test("la fiche dit les deux états : aucune ancre posée, ancres illisibles, et 
   // Un agent d'avant les ancres ne les applique pas : la fiche ne prétend pas qu'il n'en a aucune.
   await page.goto("/machines");
   await page.getByRole("link", { name: /^pve$/ }).first().click();
-  await page.getByRole("link", { name: label("tab.agent") }).click();
+  await page.getByRole("link", { name: label("tab.agent"), exact: true }).click();
   await expect(page.locator("main")).toContainText(label("anchor.not_reported"));
   await expect(anchorsCard(page)).toHaveCount(0);
   expect(findings.unknown()).toEqual([]);

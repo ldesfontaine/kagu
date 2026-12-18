@@ -105,6 +105,14 @@ type countsResponse struct {
 	// la session : la session se lit une fois, et le menu doit suivre le
 	// premier objet créé.
 	Modules []moduleStateJSON `json:"modules"`
+	// Les demandes de verbe qui attendent une personne : la pastille de
+	// l'entrée « Agents IA ». Absent pour un jeton : la lecture des demandes
+	// lui est fermée (verb_requests.list).
+	VerbRequests *verbRequestCounts `json:"verb_requests,omitempty"`
+}
+
+type verbRequestCounts struct {
+	Pending int `json:"pending"`
 }
 
 type moduleStateJSON struct {
@@ -227,6 +235,13 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 	response, err := s.countsOf(r.Context())
 	if s.failed(w, r, err, nil) {
 		return
+	}
+	if _, byToken := apiTokenFrom(r.Context()); !byToken {
+		requests, err := s.verbRequests.ListPending(r.Context())
+		if s.failed(w, r, err, nil) {
+			return
+		}
+		response.VerbRequests = &verbRequestCounts{Pending: len(requests)}
 	}
 	s.writeAPI(w, http.StatusOK, response)
 }

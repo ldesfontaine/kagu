@@ -239,7 +239,7 @@ function ServiceFailure({ service, releases }: { service: DeclaredServiceDetail;
   return (
     <>
       <Note tone={band.tone}>{band.key !== null ? t(band.key) : reasonText(t, band.release.reason)}</Note>
-      <FailureExits run={{ reason: band.release.reason, output, captures }} />
+      <FailureExits run={{ reason: band.release.reason, output, captures }} agents={releases?.agents ?? null} />
     </>
   );
 }

@@ -842,7 +842,7 @@ l'entrée. La page `403` et le `WARN` disent l'identité reçue ; corrigez
 `sudo kagu admin auth-mode native -username <nom>`.
 
 La contrepartie : retirer quelqu'un de la liste ne révoque pas les jetons
-d'API qu'il a tirés (Paramètres → Agent IA → Jetons d'API), et les groupes d'Authelia
+d'API qu'il a tirés (Agents IA → Jetons), et les groupes d'Authelia
 (`Remote-Groups`) ne sont pas lus.
 
 **Vérifier** que le contournement est fermé :
@@ -946,7 +946,7 @@ client MCP. Chaque personne s'y connecte par l'IdP OIDC de l'opérateur
 | Un nom, `mcp.example.org`, routé par Traefik vers mcp-maison | claude.ai le joint en HTTPS |
 | Le port 3000 libre sur la machine | mcp-maison y est publié (`MCP_HOST`), à côté de Kagu |
 
-**1. Le jeton.** Paramètres → **Agent IA** → **Jetons d'API** → nom « mcp-maison », échéance →
+**1. Le jeton.** **Agents IA** → **Jetons** → nom « mcp-maison », échéance →
 **Créer**. Trois lignes s'affichent une fois : `MCP_HOST`, `KAGU_URL`
 (tirés de `listen` : mcp-maison joint Kagu en direct, jamais par Traefik
 ni le SSO, qui arrêterait le jeton) et `KAGU_TOKEN`.
@@ -999,7 +999,7 @@ install -o 1000 -g 1000 -m 0640 /dev/null data/mcp/permissions.yaml
 Le `.env` :
 
 ```sh
-# Les trois lignes de Kagu (Paramètres → Agent IA → Jetons d'API), montrées une fois
+# Les trois lignes de Kagu (Agents IA → Jetons), montrées une fois
 MCP_HOST=172.17.0.1
 KAGU_URL=http://172.17.0.1:8080
 KAGU_TOKEN=
@@ -1052,7 +1052,7 @@ curl -s http://172.17.0.1:3000/health           # des outils kagu_*, skippedGrou
 ```
 
 Dans `/etc/kagu/config.toml` : `mcp_url = "http://172.17.0.1:3000"` (l'hôte
-de `MCP_HOST`), puis `systemctl restart kagu`. Paramètres → **Agent IA** →
+de `MCP_HOST`), puis `systemctl restart kagu`. **Agents IA** → bloc « Point MCP » →
 **Vérifier** : « Joignable », la version, le nombre d'outils. Sous **Jetons
 d'API**, le jeton montre son dernier usage.
 
@@ -1074,7 +1074,7 @@ mcp-maison accepte `KAGU_URL` en `http://` sur la boucle locale
 `172.16.0.0/12`, dont `172.17.0.1`, `192.168.0.0/16`) : les trois lignes
 marchent. Un nom ou une IP publique en `http://` lui fait ignorer son groupe
 `kagu` (`groupe "kagu" non chargé : … https:// attendu` à son
-journal, « Sans ses outils Kagu » sous Paramètres → Agent IA). L'hôte de
+journal, « Sans ses outils Kagu » sous Agents IA → Point MCP). L'hôte de
 `KAGU_URL` reste jugé par Kagu : une IP, `localhost` ou le nom de
 `public_url` ; un nom de conteneur ou `host.docker.internal` reçoivent
 `403 {"error":"bad_host"}`.
@@ -3114,8 +3114,8 @@ Les messages sont ceux que le binaire écrit, tels quels.
 | `serve: listen tcp …: bind: address already in use` | Un autre processus tient le port | `ss -ltnp` ; changer `listen` |
 | Le serveur refuse de démarrer : « kagu.db contient des secrets chiffrés mais secret.key est absent de state_dir… » | La clé n'a pas été restaurée avec la base | La poser (voir Restaurer) ; perdue : voir [Clé perdue](#clé-perdue) |
 | « secret.key est lisible par d'autres comptes » | Le fichier a un mode plus large que `0600` | `chmod 600 /var/lib/kagu/secret.key`, propriétaire le compte du service |
-| Paramètres → Agent IA : « Sans ses outils Kagu » ; `groupe "kagu" non chargé` au journal de mcp-maison | `KAGU_URL` ou `KAGU_TOKEN` du `.env` de mcp-maison manque ou est refusé | Recopier les lignes de Paramètres → Agent IA → Jetons d'API (un jeton neuf au besoin), puis `docker compose up -d` |
-| mcp-maison : `401 api_token.invalid` | Le jeton est révoqué, échu, ou recréé à la création du compte | Un jeton neuf sous Paramètres → Agent IA → Jetons d'API, dans le `.env` |
+| Agents IA → Point MCP : « Sans ses outils Kagu » ; `groupe "kagu" non chargé` au journal de mcp-maison | `KAGU_URL` ou `KAGU_TOKEN` du `.env` de mcp-maison manque ou est refusé | Recopier les lignes de Paramètres → Agent IA → Jetons d'API (un jeton neuf au besoin), puis `docker compose up -d` |
+| mcp-maison : `401 api_token.invalid` | Le jeton est révoqué, échu, ou recréé à la création du compte | Un jeton neuf sous Agents IA → Jetons, dans le `.env` |
 | mcp-maison : `403 bad_host` | `KAGU_URL` vise un nom que `public_url` ne reconnaît pas | Mettre l'adresse IP de `listen` dans `KAGU_URL` |
 | mcp-maison : `groupe "kagu" non chargé : KAGU_URL: https:// attendu (http:// : boucle locale ou IP privée seulement)` | `KAGU_URL` en `http://` sur un nom ou une IP publique | `KAGU_URL=http://<l'IP de listen>:<port>` (boucle locale ou IP privée), ou `https://` |
 | Mode `forward` : toute l'interface répond `401 {"error":"api_token.invalid"}` | Le mandataire transmet un `Authorization: Bearer` à Kagu (oauth2-proxy avec `--pass-authorization-header` ou `--set-authorization-header`) : un Bearer est jugé comme un jeton d'API, avant l'en-tête d'identité | Ne pas transmettre `Authorization` à Kagu ; seul l'en-tête d'identité compte |

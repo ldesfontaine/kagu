@@ -7,7 +7,6 @@ export const settingsSections = [
   { id: "e-mails", titleKey: "settings.section_mail" },
   { id: "catalogue", titleKey: "settings.section_catalog" },
   { id: "fin-de-support", titleKey: "settings.section_lifecycle" },
-  { id: "agent-ia", titleKey: "settings.section_ai" },
   { id: "a-propos", titleKey: "settings.section_about" },
 ] as const;
 
@@ -15,7 +14,7 @@ export const settingsSections = [
 // une section, mais le lien « Paramètres → Notifications → Canaux » arrive sur
 // lui. internal/kit/lang/links.go écrit ces mêmes ancres ; le test des renvois
 // (menuLinks.test.ts) échoue si l'une manque ici.
-export const settingsBlockAnchors = { channels: "canaux", apiTokens: "jetons-api" } as const;
+export const settingsBlockAnchors = { channels: "canaux" } as const;
 
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 

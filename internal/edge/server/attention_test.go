@@ -71,8 +71,8 @@ func (ts *testServer) attentionLines(t *testing.T) []attentionLineJSON {
 // R-G1-11 : une session lit la liste « à traiter » entière, groupée par genre,
 // une ligne par sujet, chacune avec son genre, son objet, depuis quand et son
 // écran, et le genre de l'alerte pour une alerte ouverte ;
-// l'accueil la lit telle quelle (Overview.test.tsx). Un jeton la reçoit en
-// 403 jusqu'à l'étape 11.
+// l'accueil la lit telle quelle (Overview.test.tsx). Un jeton la lit aussi,
+// sans les demandes (api_agents_page_test.go).
 func TestR_G1_11_TheHomeAndASessionReadOneList(t *testing.T) {
 	server := newTestServer(t)
 	server.seedAttention(t)
@@ -93,13 +93,20 @@ func TestR_G1_11_TheHomeAndASessionReadOneList(t *testing.T) {
 	got := callAPI(server.Server, http.MethodGet, "/api/attention", nil)
 	goldentest.Compare(t, filepath.Join("testdata", "attention.golden.json"), normalize(got.Body.String()))
 
+	// Un jeton lit la même liste, sans les demandes qui attendent une personne.
 	bearer, _ := server.issueWriteToken(t, "plein", allVerbIDs()...)
-	refused := callBearer(server.Server, "/api/attention", bearer)
-	if refused.Code != http.StatusForbidden || errorCode(t, refused) != codeAPITokenRouteForbidden {
-		t.Fatalf("token: %d %s", refused.Code, refused.Body.String())
+	byToken := callBearer(server.Server, "/api/attention", bearer)
+	if byToken.Code != http.StatusOK {
+		t.Fatalf("token: %d %s", byToken.Code, byToken.Body.String())
 	}
-	if strings.Contains(refused.Body.String(), "vps-paris-1") {
-		t.Fatalf("a refused token read the list: %s", refused.Body.String())
+	var read attentionResponse
+	decodeAPI(t, byToken, &read)
+	kinds := []string{}
+	for _, group := range read.Groups {
+		kinds = append(kinds, group.Kind)
+	}
+	if strings.Join(kinds, ",") != string(attention.KindMachineOffline)+","+string(attention.KindAlertOpen) {
+		t.Fatalf("a token reads the groups %v", kinds)
 	}
 }
 

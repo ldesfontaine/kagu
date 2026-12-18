@@ -295,6 +295,13 @@
       "box": false
     },
     {
+      "id": "attention.list",
+      "route": "GET /api/attention",
+      "level": 0,
+      "token": true,
+      "box": false
+    },
+    {
       "id": "audit.read",
       "route": "GET /api/audit",
       "level": 0,
@@ -640,13 +647,6 @@
     {
       "id": "status.incident.read",
       "route": "GET /api/status/incidents/{id}",
-      "level": 0,
-      "token": false,
-      "box": false
-    },
-    {
-      "id": "attention.list",
-      "route": "GET /api/attention",
       "level": 0,
       "token": false,
       "box": false

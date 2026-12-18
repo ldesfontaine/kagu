@@ -123,6 +123,10 @@ type Line struct {
 	// Diagnosis : l'adresse du dossier de diagnostic de l'objet (G1) ; vide
 	// pour un genre dont l'objet n'en a pas encore.
 	Diagnosis string
+	// MachineID et ServiceID : ce que la portée d'un jeton juge d'une ligne
+	// d'alerte, la machine et le service de l'alerte. Jamais sérialisés.
+	MachineID string
+	ServiceID string
 }
 
 // Group : les lignes d'un genre (décision de Lucas, 29/11/2026 : l'accueil
@@ -132,10 +136,10 @@ type Group struct {
 	Lines []Line
 }
 
-// Les écrans des lignes. Les demandes se confirment sur l'accueil, dans leur
-// carte, jusqu'à T11-17.
+// Les écrans des lignes. Les demandes se confirment sur la page « Agents IA »
+// (R-G2-2).
 const (
-	requestsScreen = "/"
+	requestsScreen = "/agents-ia"
 	machineScreen  = "/machines/"
 	// Le dossier d'une machine (G1) : GET /api/machines/{id}/diagnosis.
 	machineDiagnosisPrefix = "/api/machines/"
@@ -304,6 +308,8 @@ func openAlerts(ctx context.Context, source Alerts) ([]Line, error) {
 			Since:     found.OpenedAt,
 			Screen:    alert.ScreenPath(found.ID),
 			AlertKind: found.Kind,
+			MachineID: found.MachineID,
+			ServiceID: found.ServiceID,
 		})
 	}
 	return lines, nil

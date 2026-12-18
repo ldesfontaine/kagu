@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 
-import { useAPITokens } from "../api/apiTokens";
 import { useAuth } from "../api/auth";
 import { useCounts } from "../api/counts";
-import { useMCPCheck } from "../api/mcpCheck";
 import { useLifecycleSettings, useMailSettings } from "../api/settings";
 import { useReminderSettings, useThresholdRules } from "../api/thresholds";
 import { PageHead } from "../components/PageHead";
@@ -12,7 +10,6 @@ import { useT } from "../i18n/context";
 import { currentSection, sectionOfHash, type SettingsSectionId } from "../lib/settingsSections";
 import { AboutSection } from "./settings/AboutSection";
 import { AccessSection } from "./settings/AccessSection";
-import { AIAgentSection } from "./settings/AIAgentSection";
 import { CatalogSection } from "./settings/CatalogSection";
 import { LifecycleSection } from "./settings/LifecycleSection";
 import { MailSection } from "./settings/MailSection";
@@ -21,12 +18,11 @@ import { NotificationsSection } from "./settings/NotificationsSection";
 import { SettingsNav } from "./settings/SettingsNav";
 import "./Settings.scss";
 
-// Paramètres : huit sections ancrées (l'accès à l'interface, les modules, les
-// notifications, l'envoi d'e-mails, le catalogue, la fin de support, l'agent IA et ses jetons
-// d'API, la version), toutes dans la page, avec leur navigation. Chaque section lit la
+// Paramètres : sept sections ancrées (l'accès à l'interface, les modules, les
+// notifications, l'envoi d'e-mails, le catalogue, la fin de support, la
+// version), toutes dans la page, avec leur navigation. Chaque section lit la
 // sienne : l'une qui échoue ne retient pas les autres, et sort de la
-// navigation avec elle. Un jeton ne s'affiche qu'une fois, à sa création,
-// dans l'état de sa section ; rechargée, elle ne le montre plus.
+// navigation avec elle.
 export function Settings() {
   const t = useT();
   const access = useAuth();
@@ -34,8 +30,6 @@ export function Settings() {
   const reminder = useReminderSettings();
   const mail = useMailSettings();
   const support = useLifecycleSettings();
-  const aiAgent = useMCPCheck();
-  const tokens = useAPITokens();
   const counts = useCounts();
 
   const present: SettingsSectionId[] = [];
@@ -53,13 +47,10 @@ export function Settings() {
   if (support.data !== null) {
     present.push("fin-de-support");
   }
-  if (aiAgent.data !== null || tokens.data !== null) {
-    present.push("agent-ia");
-  }
   present.push("a-propos");
   const [current, pick] = useVisibleSection(present);
   // Les sections au-dessus de l'ancre changent la hauteur en arrivant : on attend toutes les lectures.
-  const settled = [access, counts, thresholds, reminder, mail, support, aiAgent, tokens].every((read) => read.data !== null || read.error !== null);
+  const settled = [access, counts, thresholds, reminder, mail, support].every((read) => read.data !== null || read.error !== null);
   useScrollToHash(settled);
 
   return (
@@ -74,9 +65,6 @@ export function Settings() {
           {mail.data !== null && <MailSection settings={mail.data} reload={mail.reload} />}
           <CatalogSection />
           {support.data !== null && <LifecycleSection settings={support.data} reload={support.reload} />}
-          {(aiAgent.data !== null || tokens.data !== null) && (
-            <AIAgentSection check={aiAgent.data} reloadCheck={aiAgent.reload} tokens={tokens.data} reloadTokens={tokens.reload} />
-          )}
           <AboutSection />
         </div>
       </div>

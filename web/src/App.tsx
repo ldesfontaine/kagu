@@ -26,6 +26,7 @@ import { PlanWizard } from "./pages/backups/PlanWizard";
 import { ResticEditModal } from "./pages/backups/ResticEditModal";
 import { ResticWizard } from "./pages/backups/ResticWizard";
 import { TargetModal } from "./pages/backups/TargetModal";
+import { AgentsPage } from "./pages/AgentsPage";
 import { CatalogPage } from "./pages/Catalog";
 import { ModelSheet } from "./pages/CatalogModel";
 import { InstallModel } from "./pages/InstallModel";
@@ -125,6 +126,8 @@ export function App() {
         <Route path="projets/:id" element={<ProjectPage />} />
         {/* La recherche à plat : « Services » n'est plus une entrée de la barre. */}
         <Route path="catalogue" element={<CatalogPage />} />
+        {/* Les demandes, les jetons, l'activité, le point MCP et la table des gestes (G2). */}
+        <Route path="agents-ia" element={<AgentsPage />} />
         <Route path="catalogue/:name" element={<ModelSheet />}>
           <Route path="installer" element={<InstallModel />} />
         </Route>

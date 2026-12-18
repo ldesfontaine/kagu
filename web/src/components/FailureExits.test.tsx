@@ -3,16 +3,17 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, test, vi } from "vitest";
 
 import { markedText as marked } from "../api/diagnosis";
+import type { ServiceAgents } from "../api/directory";
 import { FailureExits, type FailedRun } from "./FailureExits";
 
 vi.mock("../i18n/context", () => ({
   useT: () => (key: string, ...args: (string | number)[]) => (args.length === 0 ? key : `${key}(${args.join("|")})`),
 }));
 
-function render(run: FailedRun): string {
+function render(run: FailedRun, agents: ServiceAgents | null = null): string {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <FailureExits run={run} />
+      <FailureExits run={run} agents={agents} />
     </MemoryRouter>,
   );
 }
@@ -92,5 +93,30 @@ describe("FailureExits", () => {
     const markup = render({ reason: "timeout", output: [], captures: [] });
     expect(markup).toContain("fail.why");
     expect(markup).toContain("action.reason_timeout");
+  });
+
+  // Critère 7 de G1 : la troisième sortie dit qu'un agent IA couvre le service,
+  // et « Copier la référence » copie ce que le serveur rend, sans rien calculer.
+  test("R-G2-10 : un agent IA couvre le service, la troisième sortie le dit et offre la référence", () => {
+    const markup = render(rolledBack, { tokens: 2, at_the_door: false, reference: "nextcloud (svc_7f3k2q)" });
+    expect(markup).toContain("fail.agent_covered");
+    expect(markup).toContain("fail.copy_reference");
+    expect(markup).not.toContain("fail.agent_none");
+    expect(markup).not.toContain("fail.agent_connect");
+  });
+
+  test("R-G2-10 : aucun agent IA ne couvre le service, la troisième sortie renvoie à la page Agents IA", () => {
+    const markup = render(rolledBack, { tokens: 0, at_the_door: false, reference: "nextcloud (svc_7f3k2q)" });
+    expect(markup).toContain("fail.agent_none");
+    expect(markup).toContain('href="/agents-ia"');
+    expect(markup).not.toContain("fail.agent_covered");
+    expect(markup).not.toContain("fail.copy_reference");
+  });
+
+  test("R-G2-10 : sur le socle, son message ; ni référence ni lien", () => {
+    const markup = render(rolledBack, { tokens: 0, at_the_door: true, reference: "caddy (svc_1)" });
+    expect(markup).toContain("fail.agent_door");
+    expect(markup).not.toContain("href=");
+    expect(markup).not.toContain("fail.copy_reference");
   });
 });

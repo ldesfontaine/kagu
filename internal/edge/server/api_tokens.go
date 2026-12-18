@@ -806,6 +806,17 @@ func (env apiTokenEnvJSON) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]string{"mcp_host": env.MCPHost, brand.ID + "_url": env.ProductURL})
 }
 
+// Ce que « Brancher un agent IA » préremplit (R-G2-10) : l'usage, la portée
+// d'écriture, les verbes et les cases cochés d'avance, la durée. Aucune liste
+// d'environnements ni de machines : la portée est « tous », y compris ceux
+// créés plus tard, et le socle reste fermé par la porte.
+type apiTokenConnectJSON struct {
+	Usage string   `json:"usage"`
+	Scope string   `json:"scope"`
+	Verbs []string `json:"verbs"`
+	Days  int      `json:"days"`
+}
+
 type apiTokensResponse struct {
 	Tokens    []apiTokenJSON        `json:"tokens"`
 	Limit     int                   `json:"limit"`
@@ -817,6 +828,8 @@ type apiTokensResponse struct {
 	Environments []reachEnvironmentJSON `json:"environments"`
 	Services     []reachServiceJSON     `json:"services"`
 	Env          apiTokenEnvJSON        `json:"env"`
+	// Connect : les valeurs de « Brancher un agent IA ».
+	Connect apiTokenConnectJSON `json:"connect"`
 }
 
 // Le jeton en clair, une seule fois, avec sa ligne.
@@ -886,6 +899,10 @@ func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request) {
 		Verbs:        httpx.ConvertAll(verb.Default.OpenToTokens(), verbOfferToJSON),
 		Reads:        httpx.ConvertAll(verb.Default.Boxes(), readOfferToJSON),
 		Env:          apiTokenEnvJSON{MCPHost: host, ProductURL: productURL},
+		Connect: apiTokenConnectJSON{
+			Usage: string(apitoken.UsageAgent), Scope: string(apitoken.ScopeWrite),
+			Verbs: verb.Default.AgentConnectionVerbs(), Days: apitoken.DefaultDays,
+		},
 	})
 }
 

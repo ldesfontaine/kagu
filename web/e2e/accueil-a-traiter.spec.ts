@@ -150,10 +150,10 @@ test("« À traiter » : un clic déplie un genre, chaque lien mène à l'écran
     return found;
   };
 
-  // La demande : sa carte, sur l'accueil, où elle se confirme.
+  // La demande : sa carte, sur la page Agents IA, où elle se confirme.
   await page.goto("/");
   await (await open("request_pending")).locator(".row", { hasText: "vps-neuve" }).locator(".txt a").click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/agents-ia$/);
   await expect(page.locator("section.card", { has: page.locator(".card-t").getByText(label("verb_request.title"), { exact: true }) })).toContainText("vps-neuve");
 
   // La machine : sa fiche.
@@ -171,7 +171,7 @@ test("« À traiter » : un clic déplie un genre, chaque lien mène à l'écran
   await expect(page).toHaveURL(new RegExp(`/alertes/alerte/${passwordAlert}$`));
   await expect(page.locator("main h1")).toHaveText(label("alert.fact_probe_password_removed"));
   await expect(page.locator("main")).toContainText("webdav photos");
-  findings.screens.push("/", "/machines/…", "/alertes/alerte/…");
+  findings.screens.push("/", "/agents-ia", "/machines/…", "/alertes/alerte/…");
   expect(findings.unknown()).toEqual([]);
 });
 

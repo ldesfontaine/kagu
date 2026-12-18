@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { expect, test } from "vitest";
 
 import { App } from "../App";
+import { agentsBlockAnchors, agentsPagePath } from "./agentsPage";
 import { settingsBlockAnchors, settingsSections } from "./settingsSections";
 
 // Les renvois de menu des textes (internal/kit/lang/links.go) sont figés dans un
@@ -16,7 +17,11 @@ const goldens = import.meta.glob<{ id: string; path: string; label: string }[]>(
 const links = Object.values(goldens)[0] ?? [];
 
 const routes = createRoutesFromChildren((App() as ReactElement<{ children: React.ReactNode }>).props.children);
-const anchors = new Set<string>([...settingsSections.map((section) => section.id), ...Object.values(settingsBlockAnchors)]);
+// Les pages qui portent des ancres : Paramètres et ses blocs, la page « Agents IA » et ses blocs.
+const anchorsOf: Record<string, Set<string>> = {
+  "/parametres": new Set<string>([...settingsSections.map((section) => section.id), ...Object.values(settingsBlockAnchors)]),
+  [agentsPagePath]: new Set<string>(Object.values(agentsBlockAnchors)),
+};
 
 test("le golden des renvois est lu", () => {
   expect(links.length).toBeGreaterThan(0);
@@ -27,8 +32,7 @@ test.each(links)("le renvoi $id mène à une route qui existe", ({ path }) => {
   expect(matchRoutes(routes, pathname)).not.toBeNull();
 });
 
-test.each(links.filter((link) => link.path.includes("#")))("l'ancre du renvoi $id existe dans Paramètres", ({ path }) => {
+test.each(links.filter((link) => link.path.includes("#")))("l'ancre du renvoi $id existe dans sa page", ({ path }) => {
   const [pathname = "", anchor = ""] = path.split("#");
-  expect(pathname).toBe("/parametres");
-  expect(anchors.has(anchor)).toBe(true);
+  expect(anchorsOf[pathname]?.has(anchor)).toBe(true);
 });

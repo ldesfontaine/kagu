@@ -1,4 +1,3 @@
-import type { APITokensState } from "../../api/apiTokens";
 import type { MCPCheck, MCPCheckState } from "../../api/mcpCheck";
 import { Button } from "../../components/Button";
 import { TokenBox } from "../../components/Copy";
@@ -8,8 +7,8 @@ import { useNow } from "../../hooks/useNow";
 import { useT } from "../../i18n/context";
 import type { Tone } from "../../lib/tone";
 import { ago } from "../../lib/time";
-import { APITokensBlock } from "./APITokensBlock";
-import { SettingsSection } from "./SettingsSection";
+import { agentsBlockAnchors } from "../../lib/agentsPage";
+import { SettingsSection } from "../settings/SettingsSection";
 
 // La pastille de chaque verdict : joignable va ; sans ses outils ou une
 // réponse inattendue demandent un regard ; rien qui répond est un danger ;
@@ -22,27 +21,15 @@ const tones: Record<MCPCheckState, Tone> = {
   invalid_answer: "warn",
 };
 
-// L'agent IA passe par mcp-maison, installé à côté : la section dit ce qu'il
-// lit et ce qu'il ne fait jamais, si le /health de mcp-maison répond, puis
-// porte les jetons d'API qui lui ouvrent l'API. Chaque moitié lit sa
-// ressource : l'une qui échoue ne retient pas l'autre. Rien n'est vérifié en
-// fond : la ligne relit à l'ouverture et au bouton.
-export function AIAgentSection({
-  check,
-  reloadCheck,
-  tokens,
-  reloadTokens,
-}: {
-  check: MCPCheck | null;
-  reloadCheck: () => void;
-  tokens: APITokensState | null;
-  reloadTokens: () => void;
-}) {
+// Le bloc « Point MCP » (décision #578) : ce que GET /api/settings/mcp dit
+// encore de mcp-maison, s'il répond et combien d'outils il sert. T11-21 lui
+// donne l'adresse /mcp du serveur. Rien n'est vérifié en fond : la ligne relit à
+// l'ouverture et au bouton.
+export function McpBlock({ check, reload }: { check: MCPCheck; reload: () => void }) {
   const t = useT();
   return (
-    <SettingsSection id="agent-ia" titleKey="settings.section_ai" text={t("ai_agent.intro")}>
-      {check !== null && <MCPCheckRows check={check} reload={reloadCheck} />}
-      {tokens !== null && <APITokensBlock state={tokens} reload={reloadTokens} />}
+    <SettingsSection id={agentsBlockAnchors.mcp} titleKey="agents.mcp_title" text={t("ai_agent.intro")}>
+      <MCPCheckRows check={check} reload={reload} />
     </SettingsSection>
   );
 }

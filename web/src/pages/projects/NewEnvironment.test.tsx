@@ -18,7 +18,7 @@ vi.mock("../../i18n/context", async () => {
 
 const loaded = <T,>(data: T) => ({ data, error: null, reload: () => {} });
 
-vi.mock("../../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [] }) }));
+vi.mock("../../api/counts", () => ({ useCounts: () => loaded({ machines: { total: 1, online: 1 }, modules: [], verb_requests: { pending: 0 } }) }));
 vi.mock("../../api/machines", () => ({ useMachines: () => loaded({ machines: [] }) }));
 vi.mock("../../hooks/useAction", () => ({ useAction: () => ({ run: () => {}, busy: false, error: null }) }));
 vi.mock("../../api/directory", async (importOriginal) => ({

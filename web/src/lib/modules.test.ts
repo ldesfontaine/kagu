@@ -4,7 +4,7 @@ import type { Counts } from "../api/counts";
 import type { Machine } from "../api/machines";
 import { knownMachineTabs, machineTabsOf, machinesListTabs, menuEntries, moduleHref, moduleSetupHref, type ModuleID } from "./modules";
 
-function countsWith(configured: ModuleID[]): Counts {
+function countsWith(configured: ModuleID[], pending = 0): Counts {
   const all: ModuleID[] = ["probes", "firewall", "backups", "jobs"];
   return {
     machines: { total: 3, online: 2 },
@@ -16,6 +16,7 @@ function countsWith(configured: ModuleID[]): Counts {
     status: { open_incidents: 1 },
     alerts: { open: 3, unacknowledged: 1 },
     modules: all.map((id) => ({ id, configured: configured.includes(id) })),
+    verb_requests: { pending },
   };
 }
 
@@ -25,12 +26,12 @@ function machineWith(name: string, modules: ModuleID[], declared = false): Machi
 
 const labels = (entries: ReturnType<typeof menuEntries>) => entries.map((entry) => entry.key);
 
-const barKeys = ["home", "projects", "machines", "catalog", "backups"];
+const barKeys = ["home", "projects", "machines", "catalog", "agents", "backups"];
 
 // 06 §1.1 : l'accueil, les deux portes, puis les outils dont l'écran existe
 // (QA-30). Disponibilité, Pare-feu, Tâches, Alertes et Journal vivent à leur
 // place v2 et sous Paramètres ; « Services » n'est plus une entrée.
-test("la barre : l'accueil, Projets et Machines en tête, puis le Catalogue et Sauvegardes", () => {
+test("la barre : l'accueil, Projets et Machines en tête, puis le Catalogue, Agents IA et Sauvegardes", () => {
   expect(labels(menuEntries(null))).toEqual(barKeys);
   expect(menuEntries(null).every((entry) => entry.counter === null)).toBe(true);
 });
@@ -48,6 +49,16 @@ test("les compteurs : machines en rouge dès qu'une est hors ligne, projets jama
   expect(byKey.get("home")).toBeNull();
   const none = new Map(menuEntries({ ...countsWith([]), projects: 0 }).map((entry) => [entry.key, entry.counter]));
   expect(none.get("projects")).toBeNull();
+});
+
+// R-G2-1 : l'entrée « Agents IA » est dans la barre, et sa pastille compte les
+// demandes en attente, en rouge ; sans demande, aucun chiffre.
+test("R-G2-1 : la pastille d'Agents IA compte les demandes en attente", () => {
+  const agents = (pending: number) => menuEntries(countsWith([], pending)).find((entry) => entry.key === "agents");
+  expect(agents(0)?.counter).toBeNull();
+  expect(agents(3)?.counter).toEqual({ value: 3, hot: true });
+  expect(agents(2)?.href).toBe("/agents-ia");
+  expect(menuEntries(null).find((entry) => entry.key === "agents")?.counter).toBeNull();
 });
 
 test("les onglets d'une machine : les fixes, puis ceux des modules qu'elle porte, dans l'ordre", () => {

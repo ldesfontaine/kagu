@@ -88,7 +88,7 @@ const toneTableCeilings: Record<string, number> = {
   "components/MachineStorage.tsx": 1,
   "components/PlanView.tsx": 1,
   "pages/backups/Targets.tsx": 1,
-  "pages/settings/AIAgentSection.tsx": 1,
+  "pages/agents/McpBlock.tsx": 1,
   "pages/settings/MutesBlock.tsx": 1,
 };
 

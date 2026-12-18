@@ -1685,7 +1685,7 @@ module a une entrée de menu, un onglet ou un premier geste) :
   la langue et le thème. Le chiffre de Projets est `projects` de `GET
   /api/counts`, compté sur la même lecture que la liste Projets, jamais en
   rouge ; celui de Machines rougit dès qu'une ne répond pas. Catalogue y est entré avec son écran
-  (T08-03) ; Agents IA y entrera avec le sien (QA-30). « Services » n'est plus une entrée (voir « Comment on se repère »).
+  (T08-03) ; Agents IA y est entré avec le sien (T11-17), sa pastille rouge compte les demandes en attente (`verb_requests.pending` de `GET /api/counts`). « Services » n'est plus une entrée (voir « Comment on se repère »).
   Disponibilité, Pare-feu, Tâches planifiées, Alertes et Journal gardent leur
   adresse et s'ouvrent sous Paramètres › Modules ; un pare-feu réglé a aussi
   sa tuile dans Machines. Un module qu'on n'utilise pas ne réclame rien : plus
@@ -7769,7 +7769,7 @@ plus (R-A2-1) : un en-tête `Authorization: Basic` n'est lu par aucun mode.
   - **Un jeton d'API n'est pas une identité du SSO** : il est jugé
     avant le mode (« Comment un agent IA lit Kagu ») et la liste ne le
     juge pas. Retirer quelqu'un de la liste ne révoque donc pas les jetons
-    qu'il a tirés (Paramètres → Agent IA → Jetons d'API).
+    qu'il a tirés (Agents IA → Jetons).
   - **Le journal d'audit** nomme l'acteur par sa session quand elle existe
     (`operator:<id>`, libellé = l'identité transmise, `operatorName`, 64
     caractères au plus), par l'identité seule sinon ; la liste ne le change
@@ -8114,9 +8114,28 @@ le jeton, l'admission de ce jeton sur une liste fermée de lectures et, pour un
 jeton en écriture, sur les seuls verbes qu'il porte, le masquage des secrets,
 l'acteur du journal, et un moyen de voir si mcp-maison répond.
 
+### La page Agents IA (T11-17)
+
+Une entrée de la barre (`/agents-ia`), cinq blocs dans cet ordre :
+
+| Bloc | Ce qu'il lit | Note |
+| --- | --- | --- |
+| Demandes | `GET /api/verb-requests` (`VerbRequestsCard`) | Masqué sans demande ; la pastille de l'entrée lit `verb_requests.pending` de `GET /api/counts` |
+| Jetons | `GET /api/settings/api-tokens` | Usage (agent IA, intégration continue) affiché et filtré ; sans jeton d'agent IA, s'ouvre sur « Brancher un agent IA » |
+| Activité | Rien encore | Rempli par T11-18 |
+| Point MCP | `GET /api/settings/mcp` | T11-21 y met l'adresse `/mcp` du serveur |
+| Gestes | `GET /api/gestures` | La table du serveur, filtrée par niveau et par objet ; le front n'en tient aucune liste (R-G2-5) |
+
+- **Brancher un agent IA** (R-G2-10) : le serveur rend les valeurs dans `connect` (usage `agent`, écriture, 90 jours, verbes de niveau 1 qui visent un service : `service.start`, `service.stop`, `service.deploy`, `service.revert`, `service.declare`, `link.declare`, `link.remove`, et la case `logs.read`). Aucune portée limitée : tous les environnements, ceux créés plus tard aussi ; le socle reste fermé par la porte (`admitDoor`). Le formulaire change chaque case.
+- **`GET /api/attention` par jeton** (R-GESTE-9) : la même liste que l'accueil, sans les lignes du socle, sans les demandes (elles attendent une personne) ni les adresses (aucune portée ne les juge), et dans la portée du jeton (`attentionInReach`). Le nom d'un objet d'alerte écrit par un tiers sort marqué.
+- **La troisième sortie d'un échec** : `GET /api/directory/services/{id}/releases` rend `agents` (nombre de jetons d'agent IA vivants dont la portée contient le service, `serviceInReach` ; `at_the_door` ; `reference`). L'écran lit ; il ne juge pas « couvre ». Nul pour un jeton : il ne voit pas les autres jetons.
+- **« Copier la référence »** copie `nom (identifiant)` ; un nom qui n'est pas un nom court (un service pris en main, nommé par la machine) cède la place à l'identifiant seul (`Service.AgentReference`).
+
+Coût : un jeton ne voit ni les demandes ni les adresses en défaut de la liste « à traiter », et la liste des verbes cochés d'avance est nommée dans le code (`internal/gesture/verb/connect.go`) : un verbe de service ajouté plus tard n'entre pas dans le jeton par défaut sans qu'une personne l'y coche.
+
 ### Le jeton
 
-1. L'opérateur en crée un sous Paramètres → Agent IA → **Jetons d'API** : un nom (80
+1. L'opérateur en crée un sous Agents IA → **Jetons** (« Brancher un agent IA » préremplit, « Nouveau jeton » ouvre le formulaire vide) : un nom (80
    caractères au plus), le **client** qui le portera (64 caractères au plus,
    **obligatoire** : `422 api_token.client_invalid` ; « Claude Code sur mon
    portable » ; un jeton sert un seul client, R-A4-19), une **échéance obligatoire** de 7, 30 ou 90 jours (défaut
@@ -8863,7 +8882,7 @@ l'inverse comme garde-fou.
 | Le refus | `POST /api/verb-requests/{id}/actions/reject` : rien n'est exécuté, la demande passe à `rejected` |
 | La suspension (R-G2-9) | Trois refus **d'une personne** (`verbrequest.Service.Reject`, le clic « Refuser ») en une heure glissante (`verb_request_refusals`, migration 098) posent `api_tokens.requests_suspended_at` ; `Submit` rend alors `429 verb_request.suspended` (`refusal.Throttled`), jugé sous le verrou de dépôt, à côté du plafond. Ne comptent pas : une demande échue, caduque, ou refusée parce que son verbe a quitté le registre (`reject`, sans compte). « Relancer » (`POST /api/settings/api-tokens/{id}/actions/resume-requests`, verbe `api_token.requests.resume`, niveau 3, fermé aux jetons, audit `verb.requests_resume`) efface la suspension **et** les refus d'avant (un jeton inconnu rend `404`, un jeton non suspendu `409 verb_request.not_suspended` sans rien changer ni auditer ; l'audit porte le nom du jeton) ; la ligne du jeton dit « demandes suspendues » (`requests_suspended_at`). Aucune route ni bouton ne confirme plusieurs demandes à la fois. Coût : un agent suspendu n'a aucun moyen de le savoir autrement que par le `429` |
 | La couleur | `GET /api/verb-requests` rend `erases` (`verb.Verb.Erases` : retirer, supprimer) ; l'écran colore la demande qui efface |
-| L'écran | La carte « Gestes à confirmer » de la vue d'ensemble (`VerbRequestsCard`), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre `ConfirmGesture` en mode `request` ; la fenêtre d'une machine (`DeleteMachineDialog`) ne sert plus qu'au bouton « Supprimer la machine » de la page machine. Un `service.declare` ou un `service.revert` y montre son diff (« Une déclaration par jeton », « Un retour par jeton » ; `showsDeclaration`, les mots par `declarationWording`). Tout autre verbe y montre `RequestDetails` : le verbe, la cible, chaque champ du corps avec son libellé (`Verb.BodyFields`, clé `verb_field.<nom>`, rendu par le serveur dans `fields` : R-A4-7), le jeton, pour qui il dit appeler (déclaré par le jeton, non vérifié) et le temps restant ; un verbe que le registre ne connaît plus montre son corps brut. **Coût** : une suppression de machine sans historique se confirme sans retaper le nom, le serveur refuse toujours ce que le plan bloque. « Refuser » écrit le refus |
+| L'écran | La carte « Gestes à confirmer » (`VerbRequestsCard`), premier bloc de la page Agents IA (plus sur l'accueil, R-G2-2), lue sur le sujet du direct `verb_requests`. « Confirmer… » ouvre `ConfirmGesture` en mode `request` ; la fenêtre d'une machine (`DeleteMachineDialog`) ne sert plus qu'au bouton « Supprimer la machine » de la page machine. Un `service.declare` ou un `service.revert` y montre son diff (« Une déclaration par jeton », « Un retour par jeton » ; `showsDeclaration`, les mots par `declarationWording`). Tout autre verbe y montre `RequestDetails` : le verbe, la cible, chaque champ du corps avec son libellé (`Verb.BodyFields`, clé `verb_field.<nom>`, rendu par le serveur dans `fields` : R-A4-7), le jeton, pour qui il dit appeler (déclaré par le jeton, non vérifié) et le temps restant ; un verbe que le registre ne connaît plus montre son corps brut. **Coût** : une suppression de machine sans historique se confirme sans retaper le nom, le serveur refuse toujours ce que le plan bloque. « Refuser » écrit le refus |
 | Les états | `awaiting_confirmation`, `confirmed`, `rejected`, `expired` (`verbrequest.States()`, contrainte `CHECK` de la migration) |
 | Révoquer le jeton | Emporte ses demandes (`ON DELETE CASCADE`) : un jeton volé puis révoqué ne laisse rien à confirmer |
 
@@ -8889,7 +8908,7 @@ les réponses de l'opérateur ne changent pas) :
 Ce qu'un jeton lit n'est pas pour autant sans risque : les **journaux bruts
 des conteneurs** (`…/logs`) partent par mcp-maison chez le fournisseur du
 modèle, et peuvent contenir un secret que personne n'a saisi comme tel. La
-section Paramètres → Agent IA le dit.
+page Agents IA le dit.
 
 **Le texte de tiers n'est pas une consigne.** Ce qu'un tiers a écrit (lignes
 de journal, extraits d'un arrêt anormal, charges de ping, sujet d'un
@@ -8961,8 +8980,8 @@ verbes reçoit `403 api_token.route_forbidden`.
 ### Vérifier mcp-maison
 
 `mcp_url` (`config.toml`) est l'adresse de mcp-maison, vide par défaut :
-Kagu ne le cherche pas et marche sans lui. Renseignée, Paramètres →
-**Agent IA** lit son `/health` (`GET /api/settings/mcp`) à l'ouverture de la
+Kagu ne le cherche pas et marche sans lui. Renseignée, le bloc « Point MCP » de
+Agents IA lit son `/health` (`GET /api/settings/mcp`) à l'ouverture de la
 carte et au bouton « Vérifier », jamais en fond, sans alerte.
 
 | État | Ce que `/health` a répondu |

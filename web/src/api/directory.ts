@@ -1026,6 +1026,18 @@ export interface ServiceReleasesResponse {
   releases: ServiceRelease[];
   pending_changes: string[];
   failure_band: FailureBandKind | null;
+  agents: ServiceAgents | null;
+}
+
+// Les jetons d'agent IA qui couvrent le service, comptés par le serveur avec la
+// garde des verbes (portée, échéance, révocation) : l'écran lit le nombre.
+// at_the_door : le service tient la porte, aucun jeton ne le couvre. reference :
+// ce que « Copier la référence » copie, « nom (identifiant) » ou l'identifiant
+// seul. null pour un jeton, qui ne voit pas les autres jetons.
+export interface ServiceAgents {
+  tokens: number;
+  at_the_door: boolean;
+  reference: string;
 }
 
 // id nul : rien à lire.

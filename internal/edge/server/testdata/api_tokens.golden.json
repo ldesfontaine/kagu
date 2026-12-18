@@ -380,6 +380,21 @@
   "env": {
     "kagu_url": "http://example.com:80",
     "mcp_host": "example.com"
+  },
+  "connect": {
+    "usage": "agent",
+    "scope": "write",
+    "verbs": [
+      "service.start",
+      "service.stop",
+      "service.deploy",
+      "service.revert",
+      "service.declare",
+      "link.declare",
+      "link.remove",
+      "logs.read"
+    ],
+    "days": 90
   }
 }
 

@@ -9,12 +9,13 @@ const labels: Record<CopyState, string> = {
   failed: "machine.copy_failed",
 };
 
-export function CopyButton({ text, ghost = false }: { text: string; ghost?: boolean }) {
+// label : le libellé au repos, quand « Copier » ne dit pas assez (« Copier la référence »).
+export function CopyButton({ text, ghost = false, label }: { text: string; ghost?: boolean; label?: string }) {
   const t = useT();
   const { state, copy } = useCopy();
   return (
     <Button variant={ghost ? "ghost" : "secondary"} small onClick={() => copy(text)}>
-      {t(labels[state])}
+      {state === "idle" && label !== undefined ? label : t(labels[state])}
     </Button>
   );
 }

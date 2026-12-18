@@ -1,6 +1,10 @@
 package directory
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/ldesfontaine/kagu/internal/kit/shape"
+)
 
 // HoldsTheDoor dit si le service tient la porte de l'interface (R-A4-14,
 // R-GESTE-6) : rangé dans un environnement du projet « socle », ou qui
@@ -81,4 +85,15 @@ func BaseEnvironmentID(projects []Project) string {
 		}
 	}
 	return ""
+}
+
+// AgentReference est ce qu'on colle à un agent IA pour lui désigner le service :
+// « nom (identifiant) ». Un nom qui n'est pas un nom court (un service pris en
+// main, nommé par ce que la machine dit) n'y entre pas : l'identifiant seul le
+// remplace, l'agent ne lit jamais là un texte venu d'ailleurs.
+func (s Service) AgentReference() string {
+	if shape.ServiceName(s.Name) != nil {
+		return s.ID
+	}
+	return s.Name + " (" + s.ID + ")"
 }
