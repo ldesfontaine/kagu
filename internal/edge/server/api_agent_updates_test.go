@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -128,7 +129,7 @@ func TestAgentUpdates_SayWhatAnOlderAgentMissesAndANewerImport(t *testing.T) {
 
 func TestAgentUpdates_TheMigrationLinesComeFromTheInterface(t *testing.T) {
 	server := newTestServer(t)
-	importMigrationRelease(t, server)
+	importMigrationRelease(t, server, server.state)
 	got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
 	if got.Code != http.StatusOK {
 		t.Fatalf("%d %s", got.Code, got.Body.String())
@@ -423,16 +424,16 @@ func TestRollbackRoute_ASuccessfulManualRollbackIsConfirmedByTheAgentReport(t *t
 	}
 }
 
-// importMigrationRelease branche sur le serveur une bibliothèque qui a la
-// version de ce binaire, signée par une clé tirée ici ; rend la version
-// telle que la signature la dit, et le dossier de l'import dans l'état.
-func importMigrationRelease(t *testing.T, server *testServer) release.Release {
+// importMigrationRelease branche sur le serveur une bibliothèque, rangée dans
+// state, qui a la version de ce binaire, signée par une clé tirée ici ; rend
+// la version telle que la signature la dit.
+func importMigrationRelease(t *testing.T, server *testServer, state *os.Root) release.Release {
 	t.Helper()
 	public, private, err := release.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.releases = release.NewLibrary(server.state, release.Keys{Current: public})
+	server.releases = release.NewLibrary(state, release.Keys{Current: public})
 	number := version.Number()
 	dir := releasetest.Write(t, private, number, releasetest.Binaries(number, "amd64", "arm64"))
 	if _, _, err := server.releases.Import(dir); err != nil {
@@ -457,7 +458,7 @@ func TestR_DROIT_10_TheMigrationDigestComesFromTheSignedLibrary(t *testing.T) {
 	var reply agentMigrationJSON
 	t.Run("the signed digests", func(t *testing.T) {
 		server := newTestServer(t)
-		signed := importMigrationRelease(t, server)
+		signed := importMigrationRelease(t, server, server.state)
 		got := callAPI(server.Server, http.MethodGet, "/api/agent-migration", nil)
 		if got.Code != http.StatusOK {
 			t.Fatalf("%d %s", got.Code, got.Body.String())
@@ -495,7 +496,7 @@ func TestR_DROIT_10_TheMigrationDigestComesFromTheSignedLibrary(t *testing.T) {
 
 	t.Run("the sums changed after the import", func(t *testing.T) {
 		server := newTestServer(t)
-		importMigrationRelease(t, server)
+		importMigrationRelease(t, server, server.state)
 		sums := "releases/" + version.Number() + "/" + brand.ReleaseSumsFile
 		content, err := server.state.ReadFile(sums)
 		if err != nil {
