@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ldesfontaine/kagu/internal/fact/machine"
 	"github.com/ldesfontaine/kagu/internal/gesture/action"
@@ -55,10 +56,21 @@ func (s *Service) SendDatabaseArchive(ctx context.Context) (action.Run, error) {
 	}
 	s.running.Lock()
 	defer s.running.Unlock()
-	plan, err := s.readPlan(ctx, SubjectDatabase)
+	plan, err := s.databasePlan(ctx)
 	if err != nil {
 		return action.Run{}, err
 	}
 	local := DatabaseDestination()
 	return s.runOnServer(ctx, plan, &local)
+}
+
+// databasePlan rend le plan de la base s'il existe (son nombre gardé est celui
+// de l'opérateur) ; sinon le plan par défaut : la destination externe qui porte
+// la base n'a pas à créer un plan que rien d'autre ne demande.
+func (s *Service) databasePlan(ctx context.Context) (Plan, error) {
+	plan, err := s.readPlan(ctx, SubjectDatabase)
+	if errors.Is(err, ErrPlanMissing) {
+		return Plan{ID: SubjectDatabase, Subject: SubjectDatabase, SourceKind: SourceDatabase, Keep: DefaultKeep}, nil
+	}
+	return plan, err
 }

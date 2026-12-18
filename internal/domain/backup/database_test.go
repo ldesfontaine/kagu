@@ -74,20 +74,10 @@ func TestR_SAUV_2_TheDatabaseArchiveGoesToTheFixedFolderOfTheLocalAgent(t *testi
 	}
 }
 
-// Négatif : sans clé des sauvegardes, sans plan, ou sans le droit backup.receive
+// Négatif : sans clé des sauvegardes ou sans le droit backup.receive
 // de l'agent local, l'archive est refusée avant tout ordre ; rien n'est envoyé
 // ailleurs, et le refus se lit dans l'historique du plan.
 func TestR_SAUV_2_TheDatabaseArchiveIsRefusedBeforeAnyOrder(t *testing.T) {
-	t.Run("sans plan", func(t *testing.T) {
-		b := newBench(t, rights)
-		b.connectLocalAgent()
-		if _, err := b.backups.SendDatabaseArchive(operator()); !errors.Is(err, backup.ErrPlanMissing) {
-			t.Fatalf("sans plan : %v", err)
-		}
-		if len(b.commands.orders) != 0 {
-			t.Errorf("des ordres sont partis : %v", b.commands.kinds)
-		}
-	})
 	t.Run("agent local sans le droit", func(t *testing.T) {
 		b := newBench(t, rights)
 		b.ready()
@@ -109,6 +99,30 @@ func TestR_SAUV_2_TheDatabaseArchiveIsRefusedBeforeAnyOrder(t *testing.T) {
 			t.Errorf("historique : %+v %v", runs, err)
 		}
 	})
+}
+
+// R-SAUV-2 (FIX-1.0-BASE-NUIT) : sur une installation neuve, une destination
+// externe seule porte la base, sans plan « database » préexistant : l'archive
+// part quand même, avec le nombre gardé par défaut, et « Sauvegarder maintenant »
+// ne tombe plus sur backup.plan_missing.
+func TestR_SAUV_2_TheDatabaseArchiveNeedsNoStoredPlan(t *testing.T) {
+	b := newBench(t, rights)
+	if _, err := b.backups.CreateKeyring(operator(), testPassphrase, false); err != nil {
+		t.Fatal(err)
+	}
+	b.connectLocalAgent()
+
+	run, err := b.backups.SendDatabaseArchive(operator())
+	if err != nil || run.Kind != agentwire.KindBackupReceive {
+		t.Fatalf("archive sans plan : %+v %v", run, err)
+	}
+	if len(b.commands.orders) != 2 || b.commands.kinds[1] != agentwire.KindBackupPrune {
+		t.Fatalf("ordres : %v", b.commands.kinds)
+	}
+	var prune agentwire.BackupPruneParams
+	if err := json.Unmarshal(b.commands.orders[1].Params, &prune); err != nil || prune.Keep != backup.DefaultKeep {
+		t.Errorf("backup.prune : %+v %v", prune, err)
+	}
 }
 
 // R-E3-2, piège de T09-02 : une base que porte une destination externe n'est pas
