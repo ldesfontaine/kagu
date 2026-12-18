@@ -20,6 +20,7 @@ import (
 	"github.com/ldesfontaine/kagu/internal/kit/lang"
 	"github.com/ldesfontaine/kagu/internal/kit/live"
 	"github.com/ldesfontaine/kagu/internal/view/manifest"
+	"github.com/ldesfontaine/kagu/internal/wire/agentwire"
 )
 
 var (
@@ -235,5 +236,53 @@ func TestManifestAPI_ExportTooLargeIsRefusedWithItsKey(t *testing.T) {
 	catalog := server.catalogs.For("fr")
 	if text := catalog.Get(manifest.KeyExportTooLarge); text == manifest.KeyExportTooLarge || text == "" {
 		t.Fatalf("the key has no text: %q", text)
+	}
+}
+
+// R-GESTE-7, R-D6-13 : un texte que des tiers ont pu écrire (modèle importé,
+// jeton qui déclare) sort à l'opérateur, jamais à un jeton.
+func TestR_GESTE_7_ATokenReadsTheExportWithoutTheTextOfThirdParties(t *testing.T) {
+	server := newTestServer(t)
+	server.seedManifest(t)
+	services, err := server.db.ListDeclaredServices(context.Background(), directory.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target directory.ServiceDefinition
+	var targetID string
+	for _, service := range services {
+		if service.Name == "nextcloud" {
+			targetID, target = service.ID, service.Definition()
+		}
+	}
+	if len(target.Units) == 0 {
+		t.Fatal("no unit to carry the texts")
+	}
+	target.Units[0].Env = map[string]string{"PLANTED_ENV": "env-of-a-third-party"}
+	target.Units[0].EnvHelp = map[string]string{"PLANTED_ENV": "help-of-a-third-party"}
+	target.Units[0].Command = []string{"command-of-a-third-party"}
+	target.Units[0].Entrypoint = []string{"entrypoint-of-a-third-party"}
+	target.Units[0].PreDeploy = [][]string{{"pre-deploy-of-a-third-party"}}
+	target.FirstStart = &agentwire.UnitCommand{Unit: target.Units[0].Name, Command: []string{"first-start-of-a-third-party"}}
+	if _, err := server.directory.UpdateService(context.Background(), targetID, target); err != nil {
+		t.Fatal(err)
+	}
+	planted := []string{"env-of-a-third-party", "help-of-a-third-party", "command-of-a-third-party", "entrypoint-of-a-third-party", "pre-deploy-of-a-third-party", "first-start-of-a-third-party"}
+
+	operator := callAPI(server.Server, http.MethodGet, "/api/manifest/export", nil).Body.String()
+	for _, text := range planted {
+		if !strings.Contains(operator, text) {
+			t.Errorf("the operator must keep %q in the export", text)
+		}
+	}
+	token := server.issueAPIToken(t, "lecteur")
+	got := callBearer(server.Server, "/api/manifest/export", token)
+	if got.Code != http.StatusOK {
+		t.Fatalf("export by token: %d %s", got.Code, got.Body.String())
+	}
+	for _, text := range planted {
+		if strings.Contains(got.Body.String(), text) {
+			t.Errorf("a token must not read %q in the export", text)
+		}
 	}
 }
