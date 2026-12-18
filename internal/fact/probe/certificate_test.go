@@ -98,8 +98,10 @@ func serveTLS(t *testing.T, leaf tls.Certificate) *httptest.Server {
 	return server
 }
 
+// validity couvre l'instant fixe des tests et l'heure réelle : la poignée de
+// main juge l'échéance à l'horloge du système, pas à checkNow.
 func validity() (time.Time, time.Time) {
-	return checkNow.Add(-time.Hour), checkNow.AddDate(0, 0, 90)
+	return checkNow.Add(-time.Hour), time.Now().AddDate(0, 0, 90)
 }
 
 // Le chemin heureux : la chaîne est vérifiée à chaque essai, même quand la
