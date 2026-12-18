@@ -114,7 +114,10 @@ test("Hôte Proxmox sans sudo : la migration de l'agent se colle en root, binair
   await expect(migration.getByRole("button", { name: label("machine.agent_migration_root") })).toHaveAttribute("aria-pressed", "true");
   let block = await migration.locator(".token-box pre").innerText();
   expect(block).not.toMatch(/\bsudo\b/);
-  expect(block).toContain("sha256sum -c --ignore-missing SHA256SUMS");
+  // Le binaire se compare à l'empreinte signée que le serveur a lue, avant tout install.
+  expect(block).toMatch(/amd64\) digest=[0-9a-f]{64} ;;/);
+  expect(block).toContain("| sha256sum -c -) &&");
+  expect(block.indexOf("sha256sum -c -")).toBeLessThan(block.indexOf("/usr/local/lib/kagu-agent/kagu-guard"));
   expect(block).toContain("runuser -u kagu-agent -- install");
   // L'autre variante reste au choix.
   await migration.getByRole("button", { name: label("machine.agent_migration_sudo") }).click();

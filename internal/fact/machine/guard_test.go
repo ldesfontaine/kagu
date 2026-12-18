@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,7 +10,39 @@ import (
 	"testing"
 
 	"github.com/ldesfontaine/kagu/internal/kit/brand"
+	"github.com/ldesfontaine/kagu/internal/kit/release"
 )
+
+// Les empreintes d'exemple d'une version signée : une par architecture.
+var (
+	amd64Digest = strings.Repeat("a1", 32)
+	arm64Digest = strings.Repeat("b2", 32)
+)
+
+func signedSample() release.Release {
+	return release.Release{Sums: map[string]string{
+		release.BinaryName("amd64"): amd64Digest,
+		release.BinaryName("arm64"): arm64Digest,
+	}}
+}
+
+func migrationText(t *testing.T, releasesURL string, root bool) string {
+	t.Helper()
+	text, err := GuardMigrationText(releasesURL, "v0.0.2", signedSample(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+func downloadLines(t *testing.T, releasesURL string, root bool) []string {
+	t.Helper()
+	lines, err := ReleaseDownloadLines(releasesURL, "v0.0.2", signedSample(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
 
 func TestGuardInstallLines_PutRootsCopyOutsideTheStateOfTheAccount(t *testing.T) {
 	got := GuardInstallLines("/tmp/kagu")
@@ -44,8 +77,10 @@ func TestGuardMigrationLines_AreTheExactLinesToPasteWithSudo(t *testing.T) {
 	if got != want {
 		t.Fatalf("got:\n%s", got)
 	}
-	if !strings.HasSuffix(GuardMigrationText(brand.ReleaseBaseURL, "v0.0.2", false), got) {
-		t.Fatal("the text does not end with the lines")
+	// Le bloc complet pose la copie vérifiée : les mêmes lignes, de sa source.
+	chained := strings.ReplaceAll(strings.ReplaceAll(got, "/tmp/kagu", brand.FetchedBinary), "\n", " &&\n")
+	if !strings.HasSuffix(migrationText(t, brand.ReleaseBaseURL, false), chained) {
+		t.Fatal("the text does not end with the lines, each chained to the previous one")
 	}
 	// Rien ne vient de l'opérateur ni du réseau, et rien ne lance l'agent en root.
 	for _, line := range strings.Split(got, "\n") {
@@ -82,9 +117,9 @@ func TestGuardMigrationLines_RootVariantNeverNamesSudo(t *testing.T) {
 // Le bloc de migration commence par le téléchargement vérifié : il ne suppose
 // plus /tmp/kagu déjà copié.
 func TestGuardMigrationText_DownloadsAndChecksTheBinaryFirst(t *testing.T) {
-	text := GuardMigrationText(brand.ReleaseBaseURL, "v0.0.2", true)
-	download := strings.Join(ReleaseDownloadLines(brand.ReleaseBaseURL, "v0.0.2"), "\n")
-	if !strings.HasPrefix(text, download+"\n") {
+	text := migrationText(t, brand.ReleaseBaseURL, true)
+	download := strings.Join(downloadLines(t, brand.ReleaseBaseURL, true), "\n")
+	if !strings.HasPrefix(text, download+" &&\n") {
 		t.Fatalf("the block must start with the download:\n%s", text)
 	}
 	if shell, err := exec.LookPath("sh"); err == nil {
@@ -94,9 +129,11 @@ func TestGuardMigrationText_DownloadsAndChecksTheBinaryFirst(t *testing.T) {
 	}
 	for _, want := range []string{
 		"base=https://github.com/ldesfontaine/kagu/releases/download/v0.0.2 &&",
-		`curl -fLO "$base/kagu-linux-$arch" -fLO "$base/SHA256SUMS" &&`,
-		"sha256sum -c --ignore-missing SHA256SUMS &&",
-		`install -m 0755 "kagu-linux-$arch" /tmp/kagu)`,
+		`curl -fsSL --proto-redir '=https' -O "$base/kagu-linux-$arch" &&`,
+		"install -d -m 0755 -o root -g root /run/kagu-migration &&",
+		`install -m 0755 -o root -g root "kagu-linux-$arch" /run/kagu-migration/kagu &&`,
+		"case $arch in amd64) digest=" + amd64Digest + " ;; arm64) digest=" + arm64Digest + " ;; *) false ;; esac &&",
+		`echo "$digest  /run/kagu-migration/kagu" | sha256sum -c -)`,
 	} {
 		if !strings.Contains(download, want) {
 			t.Errorf("the download lacks %q:\n%s", want, download)
@@ -219,11 +256,11 @@ func TestR_B1_16_TheAgentUnitIsHardened(t *testing.T) {
 // miroir se lit tel quel, et un texte que le shell interpréterait reste une
 // seule valeur entre apostrophes, que root colle sans rien lancer.
 func TestReleaseDownloadLines_ReadTheReleasesAddressAsOneWord(t *testing.T) {
-	mirror := strings.Join(ReleaseDownloadLines("https://mirror.example.org/kagu/", "v0.0.2"), "\n")
+	mirror := strings.Join(downloadLines(t, "https://mirror.example.org/kagu/", true), "\n")
 	if !strings.Contains(mirror, "base=https://mirror.example.org/kagu/v0.0.2 &&") {
 		t.Fatalf("the mirror is not the base:\n%s", mirror)
 	}
-	hostile := strings.Join(ReleaseDownloadLines("https://mirror.example.org/$(touch pwned);x`id`'", "v0.0.2"), "\n")
+	hostile := strings.Join(downloadLines(t, "https://mirror.example.org/$(touch pwned);x`id`'", true), "\n")
 	if !strings.Contains(hostile, `base='https://mirror.example.org/$(touch pwned);x`+"`id`"+`'\''/v0.0.2' &&`) {
 		t.Fatalf("the address is not quoted:\n%s", hostile)
 	}
@@ -232,7 +269,7 @@ func TestReleaseDownloadLines_ReadTheReleasesAddressAsOneWord(t *testing.T) {
 		t.Skip("no sh")
 	}
 	dir := t.TempDir()
-	script := "cd " + dir + " && " + strings.Join(ReleaseDownloadLines("https://mirror.example.org/$(touch pwned)", "v0.0.2")[1:2], "") + " echo \"$base\""
+	script := "cd " + dir + " && " + strings.Join(downloadLines(t, "https://mirror.example.org/$(touch pwned)", true)[1:2], "") + " echo \"$base\""
 	output, err := exec.Command(shell, "-c", script).CombinedOutput() // #nosec G204 -- la ligne que le test juge, dans un dossier de test.
 	if err != nil {
 		t.Fatalf("sh: %v %s", err, output)
@@ -242,5 +279,32 @@ func TestReleaseDownloadLines_ReadTheReleasesAddressAsOneWord(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
 		t.Fatal("the address ran a command")
+	}
+}
+
+// Une version signée sans binaire pour une architecture ne donne aucun bloc.
+func TestReleaseDownloadLines_RefuseASignedVersionWithoutABinary(t *testing.T) {
+	signed := release.Release{Sums: map[string]string{release.BinaryName("amd64"): amd64Digest}}
+	if text, err := GuardMigrationText(brand.ReleaseBaseURL, "v0.0.2", signed, true); !errors.Is(err, release.ErrNoRelease) || text != "" {
+		t.Fatalf("text %q, err %v", text, err)
+	}
+}
+
+// R-DROIT-10 : rien de ce que le bloc télécharge n'est exécuté (ni « sh » sur
+// un fichier, ni un fichier lancé par son nom), et rien ne passe par /tmp, où
+// un compte local prépare un fichier d'avance.
+func TestGuardMigrationText_RunsNothingDownloadedAndNeverUsesTmp(t *testing.T) {
+	for _, root := range []bool{false, true} {
+		text := migrationText(t, brand.ReleaseBaseURL, root)
+		if strings.Contains(text, "/tmp") {
+			t.Errorf("root=%v: the block names /tmp:\n%s", root, text)
+		}
+		for _, line := range strings.Split(text, "\n") {
+			for _, word := range strings.Fields(line) {
+				if word == "sh" || word == "bash" || strings.HasPrefix(word, "./") || strings.Contains(word, "$base/") && !strings.HasPrefix(line, "curl ") {
+					t.Errorf("root=%v: a line may run a downloaded file: %q", root, line)
+				}
+			}
+		}
 	}
 }

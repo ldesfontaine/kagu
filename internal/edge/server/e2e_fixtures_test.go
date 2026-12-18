@@ -108,6 +108,21 @@ func seedE2E(t *testing.T, ts *testServer) {
 	seedE2ERefusedPolicy(t, ts)
 	seedE2ESuspendedProbe(t, ts)
 	seedE2EFrozenPage(t, ts)
+	seedE2EMigrationRelease(t, ts)
+}
+
+// seedE2EMigrationRelease donne au serveur la version signée sans laquelle la
+// migration de l'agent ne sert aucun bloc (R-DROIT-10). Son propre état : la
+// scène de la colonne Agent importe une autre v0.0.1, d'une autre clé, dans
+// celui du serveur.
+func seedE2EMigrationRelease(t *testing.T, ts *testServer) {
+	t.Helper()
+	state, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = state.Close() })
+	importMigrationRelease(t, ts, state)
 }
 
 // seedE2EFrozenPage pose la page « guide » telle que la migration des
